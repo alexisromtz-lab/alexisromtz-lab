@@ -68,7 +68,7 @@ before anyone talks to me.
 |---|---|---|
 | **Build — SaaS** | a booking platform and the verticals that run on it: hourly agenda, owner dashboard, price per slot | three live routes whose titles survive a negative control — see **What we ship** below |
 | **Audit — diagnosis** | CI and supply-chain failure diagnosis, priced per finding, delivered as a report whose every graph is pinned to a commit | [live service page](https://alexisromtz-lab.github.io/la-auditora/) · [evidence room, 36 assets pinned to a commit](https://github.com/alexisromtz-lab/platino-data-room/releases/tag/arch-index-20261029-batch2) |
-| **Secure — the writes** | a pre-flight gate that proves the identity of the destination *before* writing, and commits that must declare which model wrote them | [`git-preflight-gate`](https://github.com/alexisromtz-lab/git-preflight-gate) fails closed when it cannot measure · [`platino-ai-gate`](https://github.com/alexisromtz-lab/platino-ai-gate) rejects `Model: none` on real code |
+| **Secure — the writes** | a pre-flight gate that proves the identity of the destination *before* writing, and commits that must declare which model wrote them | [`git-preflight-gate`](https://github.com/alexisromtz-lab/git-preflight-gate) fails closed when it cannot measure · [`platino-ai-gate`](https://github.com/alexisromtz-lab/platino-ai-gate) rejects `Model: none` on real code · [the ladder itself, playable](https://indice-rc.vercel.app/simulador.html): 6 controls, 360 states, precedence read out of the gate instead of copied into a diagram |
 
 **What is not in that table, and why.** The cloud-spend audit and the credential-history scan run
 inside the private corpus: there is no public repository for them and no client case published yet, so
