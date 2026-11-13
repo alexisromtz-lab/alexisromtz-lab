@@ -86,7 +86,7 @@ already pointed at my own repository, in public, with their red days intact.
 
 | # | Repository | What it is |
 |---|---|---|
-| 1 | [`auditor-toolkit`](https://github.com/alexisromtz-lab/auditor-toolkit) | the free pre-flight kit: catches the false green before it reaches the shard — case study and sample deliverable inside |
+| 1 | [`auditor-toolkit`](https://github.com/alexisromtz-lab/auditor-toolkit) | the free pre-flight kit: catches the false green before it reaches the shard — case study and sample deliverable inside, and [the engines you can move yourself in the browser](https://alexisromtz-lab.github.io/auditor-toolkit/), each one asserting bit-for-bit against its Python oracle |
 | 2 | [`git-preflight-gate`](https://github.com/alexisromtz-lab/git-preflight-gate) | pre-flight gate: verifies the identity of the destination **before** writing, and fails closed when it cannot measure |
 | 3 | [`ast-channel-router`](https://github.com/alexisromtz-lab/ast-channel-router) | routes by extracted AST structure into declared channels |
 | 4 | [`rf-signal-integrity`](https://github.com/alexisromtz-lab/rf-signal-integrity) | S-parameters and `Z₀` against a criterion sealed at `1.0e-4` before the first number |
