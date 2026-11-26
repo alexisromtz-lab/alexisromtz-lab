@@ -1,12 +1,13 @@
 <!-- HUELLA-PERFIL-GITHUB-A2-20261019 -->
 <!-- HUELLA-PERFIL-FISICA-20261020 -->
 <!-- HUELLA-PERFIL-FISICA-7-INSTRUMENTOS-20261020 -->
+<!-- HUELLA-PERFIL-NOMBRE-FIRMA-20261126 -->
 
 # Platino Labs — Software Engineering & AI Factory
 
-**Alexis Román, founder.** We build products, audit the systems they run on, and secure the writes and
-the commits along the way. The factory's product is measurement: applied computational physics and AI
-metrology, shipped as instruments anyone can re-run — and as products people pay for.
+**José Alexis Román Martínez, founder.** We build products, audit the systems they run on, and secure
+the writes and the commits along the way. The factory's product is measurement: applied computational
+physics and AI metrology, shipped as instruments anyone can re-run — and as products people pay for.
 
 <!-- HUELLA-PERFIL-BADGES-TECNOLOGIA-CLICKABLES-20261106 -->
 [![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
