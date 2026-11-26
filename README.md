@@ -151,7 +151,7 @@ Accuracy ties; cost does not. Measured ratio **11.3505×** — arm B costs **8.8
 itself was a non-factor in repair (0.2000 retries per problem): the structure lived in the answer
 format, not in error recovery.
 
-Verified artifacts (all three DOIs resolve, checked 2026-10-19):
+Verified artifacts (all three DOIs resolve, re-checked 2026-11-26):
 
 - **Software `platino-core` v0.1.1** — [10.5281/zenodo.23459450](https://doi.org/10.5281/zenodo.23459450)
 - **Measured corpus v0.1.1** — [10.5281/zenodo.23288831](https://doi.org/10.5281/zenodo.23288831)
@@ -178,16 +178,17 @@ Delivered as **13 diagnostic comments across 12 open PRs** — no competing PRs 
 red for a *different* reason (8 of the candidates), it was excluded with the measured cause instead of
 being handed a reusable diagnosis.
 
-### 3. `vllm-project/vllm-omni` — 4 open pull requests
+### 3. `vllm-project/vllm-omni` — 3 merged, 2 open
 
-- **Timeout error mapping + `open_session` timeout.** The client waits 60 s, the server default was
+- **Timeout error mapping + `open_session` timeout** ([#9082](https://github.com/vllm-project/vllm-omni/pull/9082), open). The client waits 60 s, the server default was
   10 s, and `code="timeout"` did not exist in the wire protocol's error buckets — so a *server* timeout
   was reported to clients as `invalid_request_error` (a client fault). The message is a composite f-string
   that greps to 0 in source; the defect traces to a single emit site.
-- **Client handshake budget** honoured when opening a duplex session (the only override in the tree was
+- **Client handshake budget** ([#9084](https://github.com/vllm-project/vllm-omni/pull/9084), merged) honoured when opening a duplex session (the only override in the tree was
   in `warmup.py`; no environment variable reached the serving path).
-- **Docs:** `run_server.sh` override defaults aligned with the scripts; broken relative links to the
+- **Docs** ([#9086](https://github.com/vllm-project/vllm-omni/pull/9086) and [#9096](https://github.com/vllm-project/vllm-omni/pull/9096), merged): `run_server.sh` override defaults aligned with the scripts; broken relative links to the
   serving API guides.
+- **NPU profiler** ([#9129](https://github.com/vllm-project/vllm-omni/pull/9129), open): `with_stack` forwarded to the torch profiler.
 
 Plus a full root-cause write-up on issue **#9072** (CI failure, "duplex open timed out"), with the
 variable that was silently double-defined and the one-line fix for the error taxonomy.
