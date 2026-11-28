@@ -1,4 +1,5 @@
 <!-- HUELLA-BARRIDO-PUBLICO-20261128 -->
+<!-- HUELLA-BARRIDO-FASE-20261128 -->
 # Sweep — the three instruments, measured on code that is not mine
 
 Measured **2026-11-28 (UTC)**. Nine public repositories, each cloned `--depth 1` and read by the
@@ -124,24 +125,55 @@ the mirror stayed off — `espejo_ts: false`, `resolucion_modulos: null` — and
 astro's tree became an edge the resolver had no rule for. Measured on the same commit, independently of
 the instrument:
 
-| sujeto | imports relativos | con especificador `.js` | cobertura que reportó el instrumento |
+| sujeto | aristas estáticas | con especificador `.js` | cobertura que reportó el instrumento |
 |---|---|---|---|
-| `withastro/astro` | 4996 | **3988 (79,8 %)** | 0.1929 |
-| `TanStack/query` | 2410 | 238 (9,9 %) | 0.8161 |
-| `trpc/trpc` | 2306 | 28 (1,2 %) | 0.8868 |
-| `honojs/hono` | 1062 | **0 (0,0 %)** | 0.9822 |
+| `withastro/astro` | 4936 | **3979 (80,6 %)** | 0.1929 |
+| `TanStack/query` | 2676 | 237 (8,9 %) | 0.8161 |
+| `trpc/trpc` | 2299 | 27 (1,2 %) | 0.8868 |
+| `honojs/hono` | 1199 | **0 (0,0 %)** | 0.9822 |
 
-The three subjects with 0–10 % `.js` specifiers are the three that resolve 82–98 % of their edges; the
-one with 79,8 % is the one that resolves 19 %. On astro's numbers alone, `3980` of `4931` edges
-unresolved is **80,7 %** against **79,8 %** of imports carrying a `.js` suffix — the two masses coincide
-to within nine tenths of a point, and the two counts are independently defined, so this is a
-correspondence and not an identity.
+Those first three columns come from [`tools/fase_ast.py`](tools/fase_ast.py) — the TypeScript
+compiler's own AST at `5.9.3`, no regex — which is the same instrument that produces the
+`E_val | E_type` split further down. It replaces a hand-measured column that had **no reader**
+(`barrido_publico.py` never produced it, so nothing regenerated it) and that disagreed with itself:
+`4996` here against `4931` seventeen lines below, on the same commit. A number nobody regenerates is a
+number nobody can refute.
+
+```bash
+npm i --prefix /tmp/ts typescript@5.9.3 >/dev/null 2>&1
+python3 -B tools/fase_ast.py --ts-modulo /tmp/ts/node_modules/typescript   # clones into a temp cache
+```
+
+The three subjects with 0–9 % `.js` specifiers are the three that resolve 82–98 % of their edges; the
+one with 80,6 % is the one that resolves 19 %. On astro's own row, `3980` of `4931` edges unresolved is
+**80,7 %** against **80,6 %** of its imports carrying a `.js` suffix — and the AST counts `4936` static
+edges for that commit, five more than the resolver saw, so the two counts are within five edges of
+being the same set. Being the same set is the mechanism, not a coincidence: a resolver with no `.js`
+mirror rule can only fail on `.js` specifiers. That is what makes `0.1929` a statement about the
+reader.
 
 So `cobertura_resolucion: 0.1929` is not a property of astro. It is a property of a reader that said
 `false` where it should have said `NO_MEDIDO`. The regenerated table contains its own control:
 `TanStack/query` prints `espejo off (Bundler)` — the reader *did* find a mode in its config, so
 `off` there is a measurement of the subject — while `trpc`, `hono` and `astro` print `espejo NO_MEDIDO`,
 because nothing was read. Before this column existed the four rows were indistinguishable.
+
+That following `extends` fixes astro is not a hypothesis here: it is measured. Reading the **root**
+config and walking its `extends` chain, same commits, same compiler (`tools/fase_ast.py`):
+
+| sujeto | modo en la raíz | tras seguir `extends` | `tsconfig.json` del árbol que sí declaran modo |
+|---|---|---|---|
+| `withastro/astro` | `NodeNext` | **`ON`** | 135 · `NO_DECLARADO`×87, `NodeNext`×46, `Bundler`×2 |
+| `TanStack/query` | `Bundler` | `OFF (Bundler)` | 210 · `Bundler`×170, `NO_DECLARADO`×38, `Node10`×1, `NodeNext`×1 |
+| `trpc/trpc` | `NO_MEDIDO` | `NO_MEDIDO` | 51 · `Bundler`×27, `NO_DECLARADO`×18, `NodeNext`×4, `Node16`×2 |
+| `honojs/hono` | `NO_MEDIDO` | `NO_MEDIDO` | 21 · `Bundler`×14, `NO_DECLARADO`×5, `NodeNext`×2 |
+
+Astro goes from `NO_MEDIDO` to `ON` on the same commit with nothing read but the inheritance chain —
+so the size of the effect is known before anyone is asked to ship it. The last column is the part that
+kills the comfortable reading: `hono` and `trpc` still print `NO_MEDIDO` at the root although their
+trees declare a mode in 21 and 51 configs. **A root-only reader gives three different states the same
+name**, and following `extends` repairs only the case where the mode is *inherited* rather than
+*distributed*. A monorepo whose root is silent is not a monorepo without a mode.
 
 Three consequences, in order of how much they cost:
 
@@ -153,8 +185,10 @@ Three consequences, in order of how much they cost:
    nine tenths of one carry the same string.
 3. **The fix belongs to the package's lane, not to this page.** Following `extends` when reading
    `moduleResolution` — the same way `paths` already admits it does not follow it — and publishing
-   `NO_MEDIDO` instead of `false` when nothing was read. Written here, not applied here: a measurement
-   that quietly repairs its subject stops measuring.
+   `NO_MEDIDO` instead of `false` when nothing was read. The mutation is not applied to `platino-scan`
+   from here: a measurement that quietly repairs its subject stops measuring. What *is* here is the
+   instrument that measures it (`tools/fase_ast.py`) and the table above, so the package's lane gets a
+   specification with a number attached instead of a suggestion.
 
 There is a second thing the category column makes visible: **all 29 TypeScript findings are `ciclo`**,
 so all four rows carry the identical verdict. `veredicto_de()` returns `RIESGO_ESTRUCTURAL_ALTO` when a
@@ -223,8 +257,12 @@ util.ts:1   import type { RSSOptions } from './index.js';
 
 `util.ts:1` is a **type** import. TypeScript erases it; at runtime there is no cycle here at all. The
 instrument counts it as an edge, so it counts a cycle that cannot happen. This is not a rare shape:
-**1 247 of the 3 674** relative `.js` import statements in astro's tree are declared `import type` or
-`export type` — **33,9 %** of the graph is compile-time.
+**1 362 of 5 025** relative import statements in astro's tree are erased at emit — `import type`,
+`export type`, or every specifier inline-typed — so **27,1 %** of its graph is compile-time. Across the
+four subjects the shape holds: `8 025` value edges against `3 249` type edges, `f = 0,2882`. (An
+earlier version of this page said `1 247` of `3 674` = `33,9 %`; that count restricted itself to `.js`
+specifiers and was hand-measured. `27,1 %` is a different universe — every relative specifier — and the
+two are not compared.)
 
 To see whether that moves the numbers, I ran my own crude detector on the same clone — a regex
 resolver plus Tarjan, not the tool — over all edges and then over value-only edges:
