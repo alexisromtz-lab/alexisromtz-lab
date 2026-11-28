@@ -182,6 +182,16 @@ Measured on that fixture, `digest_sujeto` is **`sha256:7fdf31ee6713a0ec…` in a
 which is why the version lives in the command above and not in a bare `uvx platino-scan`: what matters is
 that the version you get is the one that is right, not the one that is quiet.
 
+**Then I pointed them at code that is not mine.** Nine public repositories, each cloned `--depth 1` and
+read by the instrument that serves it from the index, pinned to the versions above — from
+`textualize/rich` (18 implicit zeros over 212 files) to `trpc/trpc` (19 cycles over a 1437-module graph,
+one of them in product code rather than a fixture). Every row carries the commit it was measured on, so
+the table can be re-run instead of believed:
+[`BARRIDO.md`](https://github.com/alexisromtz-lab/alexisromtz-lab/blob/main/BARRIDO.md). Its own blind
+spot is in
+there too — a verdict computed over 19 % of a graph — published rather than trimmed out, because an
+instrument that only reports what flatters it is the false green it was built to catch.
+
 <!-- HUELLA-PERFIL-OFERTA-2-20261030 -->
 
 ## The offer — two links, both live today
