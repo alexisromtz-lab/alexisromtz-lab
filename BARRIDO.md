@@ -279,6 +279,16 @@ factor would be wrong in both directions. What *is* invariant is the partition i
 specifier is erased at emit or it is not. That is why the fix is a phase-aware reader and not a
 discount.
 
+`f` is also a **lower bound**. The partition is decided by syntax; the emitter decides by use. A
+relative specifier written `import { V } from "./m.js"` and referenced only in a type position
+carries no `type` keyword, yet `tsc` erases it too. Measured on the pinned compiler with three
+shapes, one emitted file each: `import type` erased, `import { V }` used only as `typeof V`
+**erased**, `import { V }` used as a value kept. The instrument files the middle shape under
+`E_val`, so `E_type` never overstates erasure and every overcount above is a floor, not an
+estimate. Closing that gap needs per-name usage analysis, or a diff of the emitted tree, which
+this instrument does not do: `NO_MEDIDO`. `tests/test_fase_ast.py` pins the asymmetry so it cannot
+be closed by accident.
+
 The two axes are independent, and `nest` proves it: `98,8 %` of its specifiers carry `.js` and it
 resolves under `Node16` — the mirror is on, and coverage there is near one — yet only `5,1 %` of its
 edges are type-only. The `.js` share (a property of how the subject writes) says nothing about `f` (a

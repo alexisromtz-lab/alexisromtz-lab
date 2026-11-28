@@ -21,6 +21,10 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -152,6 +156,72 @@ class ClasificadorTest(unittest.TestCase):
         self.assertEqual(m["mixto"], 1, "import { type C, d } se nota aparte")
         self.assertEqual(m["val"], 4, "b, c, side y la dinamica")
         self.assertEqual(m["total"], m["val"] + m["tipo"])
+
+    def test_f_es_cota_inferior_porque_el_emisor_borra_mas_que_la_sintaxis(self):
+        """La particion se decide por sintaxis; el emisor decide por uso.
+
+        `import { V }` usado solo en posicion de tipo no lleva `type` y sin embargo se
+        borra al emitir. El clasificador lo cuenta como `val`, asi que `E_type` nunca
+        sobreestima el borrado: `f` es una cota inferior. Si algun dia el clasificador
+        mirase el uso, este test debe cambiar a proposito, no en silencio.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / "tsconfig.json").write_text(
+                '{"compilerOptions": {"target": "ES2022", "module": "ES2022",'
+                ' "moduleResolution": "Bundler", "outDir": "out"}}', encoding="utf-8")
+            (raiz / "src").mkdir()
+            (raiz / "src" / "a.ts").write_text(
+                "export interface Solo { x: number }\n"
+                "export const VALOR = 1;\n", encoding="utf-8")
+            (raiz / "src" / "t_type.ts").write_text(
+                'import type { Solo } from "./a.js";\n'
+                "export const f = (v: Solo) => v.x;\n", encoding="utf-8")
+            (raiz / "src" / "t_solo_tipo.ts").write_text(
+                'import { VALOR } from "./a.js";\n'
+                "export type T = typeof VALOR;\n", encoding="utf-8")
+            (raiz / "src" / "t_valor.ts").write_text(
+                'import { VALOR } from "./a.js";\n'
+                "export const g = () => VALOR;\n", encoding="utf-8")
+            m = f._medir(raiz, self.ts)
+            emitido = self._emitir(raiz)
+        self.assertEqual(m["tipo"], 1, "solo t_type lleva la palabra type")
+        self.assertEqual(m["val"], 2, "t_solo_tipo y t_valor son, por sintaxis, valor")
+        sobreviven = {k for k, v in emitido.items() if "./a" in v}
+        self.assertEqual(sobreviven, {"t_valor"},
+                         "el emisor borra t_solo_tipo: por eso f es cota inferior")
+
+    _EMITIR_JS = """
+const ts = require(process.env.TS_MODULE);
+const path = require("path"), fs = require("fs");
+const raiz = process.argv[2];
+const entradas = fs.readdirSync(path.join(raiz, "src")).filter(f => /^t_.*\\.ts$/.test(f))
+  .map(f => path.join(raiz, "src", f));
+const programa = ts.createProgram(entradas, {
+  target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  outDir: path.join(raiz, "out"),
+});
+const r = programa.emit();
+if (r.emitSkipped) { console.error("emitSkipped"); process.exit(1); }
+const salida = {};
+for (const f of fs.readdirSync(path.join(raiz, "out"))) {
+  if (f.endsWith(".js")) salida[f.replace(/\\.js$/, "")] = fs.readFileSync(path.join(raiz, "out", f), "utf8");
+}
+process.stdout.write(JSON.stringify(salida));
+"""
+
+    def _emitir(self, raiz):
+        """El emisor real, por la misma puerta que usa el instrumento: `TS_MODULE`."""
+        script = raiz / "_emitir.js"
+        script.write_text(self._EMITIR_JS, encoding="utf-8")
+        out = subprocess.run(
+            [shutil.which("node") or "node", str(script), str(raiz)],
+            capture_output=True, text=True, timeout=300,
+            env={**os.environ, "TS_MODULE": self.ts},
+        )
+        self.assertEqual(out.returncode, 0, f"sin emit no hay falsador: {out.stderr[-300:]}")
+        return json.loads(out.stdout)
 
     def test_el_banco_del_instrumento_pasa(self):
         self.assertEqual(f.self_test(self.ts), 0)
