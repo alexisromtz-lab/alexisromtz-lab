@@ -99,16 +99,22 @@ PAQUETES = {
 # `test_el_odb_privado_declarado_es_un_paquete_conocido`.
 ODB_PRIVADOS = {"platino-scan"}
 
+# El orden es la severidad del hueco, y manda sobre el hallazgo. Invariante que lo
+# sostiene -- y que `test_ningun_pendiente_manda_sobre_un_rojo` verifica sobre la
+# tabla entera: todo rc 3 queda por debajo de todo rc 1, y todo rc 1 por debajo del
+# rc 2. Un pendiente que ganara el veredicto taparia el nombre de un defecto real,
+# que es el falso verde en la direccion peligrosa.
 NOTAS = {
     "PARIDAD": {"orden": 0, "rc": 0},
     "PORTADA_ATRAS": {"orden": 1, "rc": 3},
-    "PORTADA_ADELANTE": {"orden": 2, "rc": 1},
-    "SIN_ANCLA": {"orden": 3, "rc": 1},
-    "ANCLA_FANTASMA": {"orden": 4, "rc": 1},
-    "ANCLA_DESPLAZADA": {"orden": 5, "rc": 1},
-    "ARTEFACTO_FALTANTE": {"orden": 6, "rc": 1},
-    "PAQUETE_DESCONOCIDO": {"orden": 7, "rc": 1},
-    "NO_MEDIDO": {"orden": 8, "rc": 2},
+    "PAGINA_HUERFANA": {"orden": 2, "rc": 3},
+    "PORTADA_ADELANTE": {"orden": 3, "rc": 1},
+    "SIN_ANCLA": {"orden": 4, "rc": 1},
+    "ANCLA_FANTASMA": {"orden": 5, "rc": 1},
+    "ANCLA_DESPLAZADA": {"orden": 6, "rc": 1},
+    "ARTEFACTO_FALTANTE": {"orden": 7, "rc": 1},
+    "PAQUETE_DESCONOCIDO": {"orden": 8, "rc": 1},
+    "NO_MEDIDO": {"orden": 9, "rc": 2},
 }
 
 _RE_FECHA = re.compile(r"Served on (\d{4}-\d{2}-\d{2})")
@@ -160,10 +166,19 @@ def paquete_de_la_etiqueta(etiqueta: str, declarado: dict[str, str]) -> str | No
 
 # ---------------------------------------------------------------- superficies 1 y 2
 def leer_indice(nombre: str) -> dict:
-    """Lo que el indice sirve hoy: version, sha256 de cada artefacto, y su HTTP."""
+    """Lo que el indice sirve hoy: version, sha256 de cada artefacto, su HTTP y sus enlaces."""
     url = "https://pypi.org/pypi/%s/json" % nombre
     with urllib.request.urlopen(url, timeout=45) as respuesta:
         datos = json.loads(respuesta.read().decode("utf-8"))
+    info = datos.get("info") or {}
+    # Ausente != vacio. Si el JSON no trae ninguna de las dos claves, la portada de
+    # este paquete no se midio; un `None` explicito si es una medicion y dice "no hay".
+    # Confundirlos convertiria una captura vieja en una pagina huerfana inventada.
+    enlaces = None
+    if "project_urls" in info or "home_page" in info:
+        urls = [u.strip() for u in (info.get("project_urls") or {}).values()
+                if isinstance(u, str) and u.strip()]
+        enlaces = {"urls": urls, "home_page": (info.get("home_page") or "").strip()}
     artefactos = {}
     for fila in datos.get("urls", []):
         clase = fila.get("packagetype")
@@ -181,7 +196,8 @@ def leer_indice(nombre: str) -> dict:
                     fila["http"] = getattr(r, "status", 200)
             except urllib.error.HTTPError as e:
                 fila["http"] = e.code
-    return {"version": datos["info"]["version"], "artefactos": artefactos}
+    return {"version": info.get("version") or datos["info"]["version"],
+            "artefactos": artefactos, "enlaces": enlaces}
 
 
 def _parsear_tags(salida: str) -> dict[str, str]:
@@ -250,6 +266,15 @@ def evaluar(portada: dict, indice: dict, tags: dict,
             elif fila.get("http") != 200:
                 anotar("ARTEFACTO_FALTANTE", "`%s %s` %s responde HTTP %s"
                        % (nombre, datos["version"], clase, fila.get("http")), nombre)
+        enlaces = datos.get("enlaces")
+        if enlaces is not None and not enlaces["urls"] and not enlaces["home_page"]:
+            # El artefacto esta bien y se instala; lo que falta es el camino de vuelta.
+            # Quien llega desde el indice no encuentra la fuente, el portafolio ni la
+            # oferta: la pagina existe y no lleva a ningun lado. No vota -- un release
+            # pendiente no puede frenar una publicacion -- pero se nombra.
+            anotar("PAGINA_HUERFANA",
+                   "`%s %s` no declara project_urls ni home_page: quien llega desde el "
+                   "indice no tiene a donde volver" % (nombre, datos["version"]), nombre)
 
     for nombre, version in declarado.items():
         if nombre not in servido:
@@ -424,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     rc = informe["rc"]
     if a.politica == "compuerta" and rc == 3:
         rc = 0
-        informe["nota_politica"] = "PORTADA_ATRAS no vota en compuerta (publicada, no oculta)"
+        informe["nota_politica"] = "%s no vota en compuerta (publicado, no oculto)" % informe["veredicto"]
     informe["rc_compuerta"] = rc
 
     if a.json:

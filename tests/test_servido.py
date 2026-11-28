@@ -62,10 +62,16 @@ def _tags_base() -> dict:
     return {etiqueta: _completo(sha) for etiqueta, sha in ANCLAS}
 
 
-def _indice(version: str, http: int = 200, sdist: bool = True) -> dict:
+def _indice(version: str, http: int = 200, sdist: bool = True, enlaces: str = "sano") -> dict:
     rueda = {"sha256": "a" * 64, "url": "https://files/x.whl", "yanked": False, "http": http}
     fuente = {"sha256": "b" * 64, "url": "https://files/x.tar.gz", "yanked": False, "http": http}
-    return {"version": version, "artefactos": {"bdist_wheel": rueda, "sdist": fuente if sdist else None}}
+    fila = {"version": version, "artefactos": {"bdist_wheel": rueda, "sdist": fuente if sdist else None}}
+    if enlaces == "sano":
+        fila["enlaces"] = {"urls": ["https://github.com/alexisromtz-lab/x"], "home_page": ""}
+    elif enlaces == "huerfano":
+        fila["enlaces"] = {"urls": [], "home_page": ""}
+    # enlaces=None deja la clave fuera: la portada de ese paquete no se midio.
+    return fila
 
 
 def _indice_base() -> dict:
@@ -246,6 +252,63 @@ def test_el_ancla_movida_manda_sobre_la_portada_atrasada():
     assert "PORTADA_ATRAS" in _codigos(informe) and "ANCLA_DESPLAZADA" in _codigos(informe)
     assert informe["veredicto"] == "ANCLA_DESPLAZADA"
     assert informe["rc"] == 1
+
+
+# ------------------------------------- la pagina que existe y no lleva a ningun lado
+def test_falsador_pagina_huerfana():
+    """Sin project_urls ni home_page, quien llega desde el indice no puede volver."""
+    indice = dict(_indice_base(), **{"platino-scan": _indice("1.5.3", enlaces="huerfano")})
+    informe = _juicio(indice=indice)
+    assert informe["veredicto"] == "PAGINA_HUERFANA"
+    assert informe["rc"] == 3
+    assert [h["paquete"] for h in informe["hallazgos"] if h["codigo"] == "PAGINA_HUERFANA"] \
+        == ["platino-scan"]
+
+
+def test_un_home_page_solo_basta_para_no_ser_huerfana():
+    """La condicion es "ningun enlace", no "project_urls vacio": dos campos, un defecto."""
+    indice = _indice_base()
+    indice["platino-scan"] = _indice("1.5.3")
+    indice["platino-scan"]["enlaces"] = {"urls": [], "home_page": "https://alexisromtz-lab.github.io/"}
+    assert "PAGINA_HUERFANA" not in _codigos(_juicio(indice=indice))
+
+
+def test_la_pagina_sin_medir_no_se_lee_como_huerfana():
+    """Clave ausente = no medido. Un vacio de la captura no es un defecto del objeto."""
+    indice = dict(_indice_base(), **{"platino-scan": _indice("1.5.3", enlaces=None)})
+    informe = _juicio(indice=indice)
+    assert "PAGINA_HUERFANA" not in _codigos(informe)
+    assert informe["veredicto"] == "PARIDAD"
+
+
+def test_una_pagina_huerfana_manda_sobre_una_portada_atrasada():
+    """Dos pendientes: manda el que necesita un release para apagarse, no un renglon."""
+    indice = dict(_indice_base(), **{"platino-scan": _indice("1.5.9", enlaces="huerfano")})
+    informe = _juicio(indice=indice)
+    assert "PORTADA_ATRAS" in _codigos(informe) and "PAGINA_HUERFANA" in _codigos(informe)
+    assert informe["veredicto"] == "PAGINA_HUERFANA"
+
+
+def test_la_pagina_huerfana_no_frena_la_compuerta(tmp_path):
+    """Se publica y queda a la vista; la compuerta no la convierte en rojo ni la calla."""
+    carpeta = tmp_path / "captura"
+    _escribir_captura(carpeta, indice=dict(_indice_base(),
+                                           **{"platino-scan": _indice("1.5.3", enlaces="huerfano")}))
+    assert LECTOR.main(["--desde-carpeta", str(carpeta)]) == 3
+    assert LECTOR.main(["--desde-carpeta", str(carpeta), "--politica", "compuerta"]) == 0
+    # Y la superficie sobrevive la captura: si se perdiera, la compuerta mediria menos.
+    guardado = LECTOR.desde_carpeta(carpeta, RAIZ / "README.md")[1]
+    assert guardado["platino-scan"]["enlaces"] == {"urls": [], "home_page": ""}
+
+
+def test_ningun_pendiente_manda_sobre_un_rojo():
+    """El invariante de la tabla, no de un caso: rc 3 < rc 1 < rc 2 en orden."""
+    ordenes = {codigo: nota["orden"] for codigo, nota in LECTOR.NOTAS.items()}
+    assert len(set(ordenes.values())) == len(ordenes), "dos notas comparten orden: el max es ambiguo"
+    pendientes = [o for c, o in ordenes.items() if LECTOR.NOTAS[c]["rc"] == 3]
+    rojos = [o for c, o in ordenes.items() if LECTOR.NOTAS[c]["rc"] == 1]
+    huecos = [o for c, o in ordenes.items() if LECTOR.NOTAS[c]["rc"] == 2]
+    assert max(pendientes) < min(rojos) < min(huecos)
 
 
 # ------------------------------------------------- el borde declarado: ODB privado
