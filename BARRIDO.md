@@ -202,7 +202,8 @@ Two things follow, and the second one is worth more than the first.
 **The mechanism is confirmed rather than argued.** One config line, declared instead of inherited,
 recovers 2 646 edges. The prediction I wrote down before running this was "coverage above 0.95" and it
 was wrong: 0.74. What is left over is mostly explicable — 1 264 edges stay unresolved, and of the
-relative `.js` specifiers in the tree, 1 039 point at paths with no `.ts` sibling at all, which is
+relative `.js` specifiers in the tree, **1 039 of 4 126** point at paths with no `.ts` sibling at all —
+which is
 either a real `.js` file or a specifier to nothing. A wrong prediction that leaves a measurable
 residue is worth more than a right one that leaves nothing.
 
@@ -241,6 +242,10 @@ Which means the sentence `RIESGO_ESTRUCTURAL_ALTO` on all four TypeScript rows i
 graph in which a third of the edges are not runtime edges. It may well be the right judgement — astro
 does have value cycles, my crude pass finds 12 modules in them. But the verdict, as published, does
 not distinguish "this code has a runtime cycle problem" from "this code declares a lot of types".
+
+Both defects live in **`platino-scan 1.5.8`**, the version every row of that table pins. If you install
+a later one, the thing to check is not whether the number changed but whether the row's `espejo_ts` can
+still say `NO_MEDIDO`: as long as it can, the coverage is a statement about the reader.
 
 ## The one finding worth a human read
 
