@@ -106,5 +106,38 @@ class LaTabla(unittest.TestCase):
         self.assertEqual(cubiertos, {s["repo"] for s in b.SUJETOS})
 
 
+class LaTasaNormaliza(unittest.TestCase):
+    """El conteo crudo no compara sujetos de tamano distinto; la tasa si."""
+
+    def test_10_la_tasa_es_por_mil_unidades_de_poblacion(self):
+        self.assertAlmostEqual(b.tasa_de(19, 1437), 13.2219, places=3)
+        self.assertAlmostEqual(b.tasa_de(6, 427), 14.0515, places=3)
+
+    def test_11_poblacion_ausente_o_cero_no_es_una_tasa_de_cero(self):
+        self.assertIsNone(b.tasa_de(5, None))
+        self.assertIsNone(b.tasa_de(5, 0))
+        self.assertIsNone(b.tasa_de(None, 100))
+
+    def test_12_cero_hallazgos_sobre_poblacion_medida_es_tasa_cero_de_verdad(self):
+        self.assertEqual(b.tasa_de(0, 1233), 0.0)
+
+    def test_13_la_tasa_invierte_el_orden_que_sugiere_el_conteo(self):
+        # rich 18/212 vs textual 10/987: el conteo dice 1.8x, la tasa dice 8.4x.
+        self.assertLess(b.tasa_de(10, 987), b.tasa_de(1, 60))
+        self.assertGreater(b.tasa_de(18, 212), b.tasa_de(10, 987) * 8)
+
+    def test_14_la_tabla_publica_la_tasa_y_no_un_guion_por_cero(self):
+        fila = b.fila(SUJETO, "platino-scan", SUJETO["commit"], 1, SCAN)
+        self.assertAlmostEqual(fila["tasa"], 0.6959, places=3)
+        self.assertIn("| 0.7 |", b.tabla([fila]))
+        fila["tasa"] = None
+        self.assertIn("| — |", b.tabla([fila]))
+
+    def test_15_la_nota_del_scan_publica_la_categoria_del_veredicto(self):
+        fila = b.fila(SUJETO, "platino-scan", SUJETO["commit"], 1, SCAN)
+        self.assertIn("ciclo 1", fila["nota"])
+        self.assertIn("RIESGO_ESTRUCTURAL_ALTO", fila["nota"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ nada hacia afuera. Este lector corre los ejecutables que ya sirve `pypi.org` —
 uno clavado en su version— sobre sujetos publicos de terceros, y publica lo que
 devuelven junto al commit que midieron:
 
-    (sujeto, commit, instrumento, rc, poblacion, hallazgos, digest)
+    (sujeto, commit, instrumento, rc, poblacion, hallazgos, tasa/1k, digest)
 
 No vota y no bloquea: escribe una tabla. La fila vale por su par (commit, digest),
 que es lo unico que un tercero puede re-medir sin creernos. Un sujeto que se movio
@@ -88,6 +88,20 @@ SUJETOS = (
 # ------------------------------------------------------------------- juicio
 
 
+def tasa_de(hallazgos: int | None, poblacion: int | None) -> float | None:
+    """Hallazgos por cada 1000 unidades de poblacion.
+
+    Se normaliza porque el conteo crudo no compara sujetos de tamano distinto:
+    en esta cohorte `textualize/rich` tiene 18 hallazgos sobre 212 archivos y
+    `Textualize/textual` 10 sobre 987 —el conteo dice que rich es peor por 1,8x
+    y la tasa dice que es peor por 8,4x—. Con poblacion ausente o cero la tasa
+    es `None` (NO_MEDIDO), nunca 0.0: un cero de calculo no es un cero del sujeto.
+    """
+    if hallazgos is None or not poblacion:
+        return None
+    return hallazgos * 1000.0 / poblacion
+
+
 def _resumen_ceros(payload: dict) -> dict:
     """`ceros-implicitos --json`: poblacion = archivos .py leidos."""
     return {
@@ -101,17 +115,31 @@ def _resumen_ceros(payload: dict) -> dict:
 
 def _resumen_scan(payload: dict) -> dict:
     """`platino-scan --json`: poblacion = modulos del grafo, y su cobertura."""
+    categorias = _categorias(payload.get("hallazgos"))
     return {
         "poblacion": payload.get("n_modulos"),
         "hallazgos": len(payload.get("hallazgos") or []),
         "ilegibles": payload.get("aristas_no_resueltas"),
         "digest": payload.get("digest_sujeto"),
-        "nota": "aristas {0} · cobertura {1} · {2}".format(
+        "nota": "aristas {0} · cobertura {1} · {2} · {3}".format(
             payload.get("n_aristas"),
             payload.get("cobertura_resolucion"),
+            categorias or "sin categoria",
             payload.get("veredicto"),
         ),
     }
+
+
+def _categorias(hallazgos: list | None) -> str:
+    """El veredicto de `platino-scan` es categorico, no de severidad: dice la
+    naturaleza del hallazgo (`ciclo`/`capas` => RIESGO ESTRUCTURAL ALTO) y no su
+    magnitud. Publicar el conteo por categoria deja ver de que habla el veredicto
+    sin inferirlo de su nombre."""
+    cuenta: dict[str, int] = {}
+    for h in hallazgos or []:
+        clave = str((h or {}).get("categoria") or "?")
+        cuenta[clave] = cuenta.get(clave, 0) + 1
+    return ", ".join("{0} {1}".format(k, v) for k, v in sorted(cuenta.items()))
 
 
 ADAPTADORES = {"ceros-implicitos": _resumen_ceros, "platino-scan": _resumen_scan}
@@ -130,6 +158,7 @@ def fila(sujeto: dict, instrumento: str, sha_leido: str, rc: int,
         "rc": rc,
         "poblacion": None,
         "hallazgos": None,
+        "tasa": None,
         "ilegibles": None,
         "digest": None,
         "nota": "",
@@ -138,6 +167,7 @@ def fila(sujeto: dict, instrumento: str, sha_leido: str, rc: int,
         fila["nota"] = "SIN_JSON"
         return fila
     fila.update(ADAPTADORES[instrumento](payload))
+    fila["tasa"] = tasa_de(fila["hallazgos"], fila["poblacion"])
     return fila
 
 
@@ -149,8 +179,8 @@ def sujetos_para(instrumento: str) -> list[dict]:
 def tabla(filas: list[dict]) -> str:
     """Markdown. El commit se publica corto: es un nombre, no una firma."""
     lineas = [
-        "| sujeto | commit | instrumento | rc | poblacion | hallazgos | digest | nota |",
-        "|---|---|---|---|---|---|---|---|",
+        "| sujeto | commit | instrumento | rc | poblacion | hallazgos | tasa/1k | digest | nota |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for f in filas:
         commit = f["commit_leido"][:7] if f["commit_leido"] else "NO_MEDIDO"
@@ -160,12 +190,13 @@ def tabla(filas: list[dict]) -> str:
         digest = (f["digest"] or "—")
         if len(digest) > 21:
             digest = digest[:21] + "…"
+        tasa = "—" if f["tasa"] is None else "{0:.1f}".format(f["tasa"])
         lineas.append("| {sujeto} | {commit} | {instrumento} {version} | {rc} | "
-                      "{poblacion} | {hallazgos} | {digest} | {nota} |".format(
+                      "{poblacion} | {hallazgos} | {tasa} | {digest} | {nota} |".format(
                           sujeto=f["sujeto"], commit=commit,
                           instrumento=f["instrumento"], version=f["version"],
                           rc=f["rc"], poblacion=f["poblacion"],
-                          hallazgos=f["hallazgos"], digest=digest,
+                          hallazgos=f["hallazgos"], tasa=tasa, digest=digest,
                           nota=f["nota"]))
     return "\n".join(lineas)
 
