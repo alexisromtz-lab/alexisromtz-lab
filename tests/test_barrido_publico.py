@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# HUELLA-TEST-BARRIDO-PUBLICO-20261128
+"""Banco del barrido publico (`tools/barrido_publico.py`).
+
+El barrido clona y corre `uvx`: la red no cabe en un test determinista. Por eso el
+banco NO mide la red, mide el JUICIO — `fila()` sobre capturas sinteticas, una por
+falsador, y la tabla que sale de ellas.
+
+Falsadores (cada uno rompe una sola cosa y nombra su nota):
+
+  · un sujeto que se movio desde la fecha declarada -> SUJETO_MOVIDO, no silencio
+  · un instrumento que no devuelve JSON            -> SIN_JSON con poblacion nula
+  · un rc que no se propaga a la fila              -> la fila lo publica tal cual
+  · una poblacion que se cuenta en vez de leerse   -> se lee, no se adivina
+  · un digest largo que rompe la tabla             -> se corta, no se omite
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RAIZ / "tools"))
+
+import barrido_publico as b  # noqa: E402
+
+SUJETO = {"repo": "acme/arbol", "lenguaje": "python",
+          "commit": "0123456789abcdef0123456789abcdef01234567"}
+
+CEROS = {
+    "archivos": 91,
+    "hallazgos": [{"archivo": "a.py", "linea": 3}, {"archivo": "b.py", "linea": 9}],
+    "ilegibles": [],
+    "podados": 4,
+}
+
+SCAN = {
+    "n_modulos": 1437,
+    "n_aristas": 3119,
+    "aristas_no_resueltas": 398,
+    "cobertura_resolucion": 0.8868,
+    "veredicto": "RIESGO_ESTRUCTURAL_ALTO",
+    "digest_sujeto": "sha256:bc95ce4ee160c66c03c015661e2e3ba4b59b02211ff584a92a5dc67cfaec98c7",
+    "hallazgos": [{"archivo": "x.ts", "categoria": "ciclo"}],
+}
+
+
+class LaFilaPublica(unittest.TestCase):
+
+    def test_1_un_sujeto_en_su_commit_no_se_marca_movido(self):
+        f = b.fila(SUJETO, "ceros-implicitos", SUJETO["commit"], 1, CEROS)
+        self.assertFalse(f["movido"])
+        self.assertEqual(f["poblacion"], 91)
+        self.assertEqual(f["hallazgos"], 2)
+        self.assertEqual(f["version"], b.INSTRUMENTOS["ceros-implicitos"]["version"])
+
+    def test_2_un_sujeto_que_se_movio_lo_dice_no_lo_calla(self):
+        f = b.fila(SUJETO, "ceros-implicitos", "fedcba9876543210fedcba9876543210fedcba98", 1, CEROS)
+        self.assertTrue(f["movido"])
+        self.assertEqual(f["commit_declarado"], SUJETO["commit"])
+        self.assertIn("SUJETO_MOVIDO", b.tabla([f]))
+
+    def test_3_sin_json_la_fila_es_no_medido_ni_cero(self):
+        f = b.fila(SUJETO, "platino-scan", SUJETO["commit"], 2, None)
+        self.assertEqual(f["nota"], "SIN_JSON")
+        self.assertIsNone(f["poblacion"])
+        self.assertIsNone(f["hallazgos"])
+
+    def test_4_el_rc_de_la_corrida_no_se_reinterpreta(self):
+        for rc in (0, 1, 2, 127):
+            self.assertEqual(b.fila(SUJETO, "ceros-implicitos", SUJETO["commit"], rc, CEROS)["rc"], rc)
+
+    def test_5_la_poblacion_del_grafo_se_lee_del_instrumento(self):
+        f = b.fila(SUJETO, "platino-scan", SUJETO["commit"], 1, SCAN)
+        self.assertEqual(f["poblacion"], 1437)
+        self.assertEqual(f["ilegibles"], 398)
+        self.assertTrue(f["digest"].startswith("sha256:bc95ce4e"))
+        self.assertIn("cobertura 0.8868", f["nota"])
+
+
+class LaTabla(unittest.TestCase):
+
+    def test_6_el_digest_largo_se_corta_y_el_corto_se_publica_entero(self):
+        largo = b.fila(SUJETO, "platino-scan", SUJETO["commit"], 1, SCAN)
+        corto = b.fila(SUJETO, "ceros-implicitos", SUJETO["commit"], 1, CEROS)
+        texto = b.tabla([largo, corto])
+        self.assertIn("sha256:bc95ce4ee160c6…", texto)
+        self.assertIn("| — |", texto)
+
+    def test_7_el_resumen_cuenta_lo_medido_y_no_lo_declarado(self):
+        filas = [b.fila(SUJETO, "ceros-implicitos", SUJETO["commit"], 1, CEROS),
+                 b.fila(SUJETO, "platino-scan", "", 127, None)]
+        linea = b.resumen(filas)
+        self.assertIn("2 filas", linea)
+        self.assertIn("1 medidas", linea)
+        self.assertIn("1 sin JSON", linea)
+
+    def test_8_el_barrido_clava_la_version_de_cada_instrumento(self):
+        for nombre, spec in b.INSTRUMENTOS.items():
+            self.assertRegex(spec["version"], r"^\d+\.\d+\.\d+$", nombre)
+            self.assertTrue(spec["paquete"])
+
+    def test_9_ningun_sujeto_declarado_queda_sin_instrumento(self):
+        cubiertos = {s["repo"] for nombre in b.INSTRUMENTOS for s in b.sujetos_para(nombre)}
+        self.assertEqual(cubiertos, {s["repo"] for s in b.SUJETOS})
+
+
+if __name__ == "__main__":
+    unittest.main()
