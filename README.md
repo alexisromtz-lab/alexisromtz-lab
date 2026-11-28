@@ -124,6 +124,24 @@ the only point of return. `platino-scan` is published from the private corpus an
 package page is the only object that exists to check — and that page still carries no `project_urls`, said
 here rather than implied by a link that would 404.
 
+No figure above is typed from memory. `tools/verificar_servido.py` reads the index page of each package,
+the `sha256` of the served wheel and sdist, the remote tag list and this README, and votes in the same
+direction the products already vote for their own tags: a front door one release behind the index is a
+pending receipt, but a front door ahead of the index is a checkable lie, and a lie outranks a pending. It
+runs nightly in `.github/workflows/paridad.yml` with no secret and no private network, because a claim a
+visitor can re-run is worth more than a claim only I can read. Running it by hand, with nothing installed
+and nothing exported, reproduces every figure in the paragraph above:
+
+```bash
+python3 tools/verificar_servido.py
+```
+
+One surface it cannot reach from public infrastructure, and says so rather than skipping quietly: the tags
+of a package published from the private corpus live in a private object database, so the nightly reads its
+index page but not its tags. The list of such repositories is declared in the reader, not inferred from an
+error — and if one of them ever becomes readable, the reader measures it like any other and turns red on
+disagreement.
+
 `frontera-runner 0.2.0` is also the reason the last line above is worth reading: `v0.2.0` had been
 published as a release while the tree it named still called itself `0.1.0`, so two repositories adopting
 the gate were receiving an executor that signed its receipts with the wrong version. The repair was a
