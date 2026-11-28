@@ -110,19 +110,20 @@ uvx exact-lattice-quantiles --self-test        # exact phase margin, rational ar
 uvx --from frontera-runner ceros-implicitos .  # zeros a tree writes without measuring · RC 1 findings / RC 2 nothing to measure
 ```
 
-Served on 2026-11-28 (UTC): `platino-scan 1.5.3`, `exact-lattice-quantiles 0.29.0` and
-`frontera-runner 0.2.0`, each re-installed from
+Served on 2026-11-28 (UTC): `platino-scan 1.5.8`, `exact-lattice-quantiles 0.29.0` and
+`frontera-runner 0.2.8`, each re-installed from
 [its](https://pypi.org/pypi/platino-scan/json)
 [index](https://pypi.org/pypi/exact-lattice-quantiles/json)
 [page](https://pypi.org/pypi/frontera-runner/json) in an empty directory before this line was written.
 Each served version is anchored to a tagged commit — `platino-scan-v1.5.1` → `1a66e46d`,
-`platino-scan-v1.5.3` → `b241de81`, `v0.29.0` → `2251d4e6`, `v0.2.0` → `1276621` — so the artifact has a
+`platino-scan-v1.5.3` → `b241de81`, `platino-scan-v1.5.8` → `ae4c7b5c`, `v0.29.0` → `2251d4e6`,
+`v0.2.8` → `2f4d1a51` — so the artifact has a
 point to return to, which is the difference between a release and an upload. `exact-lattice-quantiles` has
 a public source and a deposited DOI, `10.5281/zenodo.24601553`, named in the `CITATION.cff` that GitHub
 renders as *Cite this repository*; `frontera-runner` has a public source but no deposit yet, so its tag is
-the only point of return. `platino-scan` is published from the private corpus and has neither, so its
-package page is the only object that exists to check — and that page still carries no `project_urls`, said
-here rather than implied by a link that would 404.
+the only point of return. `platino-scan` is published from the private corpus and has no deposit, so its
+package page is the only object that exists to check — and since 1.5.8 that page carries `project_urls`,
+so the reader no longer arrives from the index without a route back.
 
 No figure above is typed from memory. `tools/verificar_servido.py` reads the index page of each package,
 the `sha256` of the served wheel and sdist, the remote tag list and this README, and votes in the same
@@ -136,12 +137,15 @@ and nothing exported, reproduces every figure in the paragraph above:
 python3 tools/verificar_servido.py
 ```
 
-One of the three pages it reads is a dead end, and the reader says so instead of skipping it: `platino-scan`
-publishes no `project_urls` and no home page, so whoever arrives from the index has no route back to the
-source, to this portfolio or to the offer. That is published as `PAGINA_HUERFANA` — a pending, not a red,
-because the artifact installs fine and a release must not be blocked by a form field — and it goes out on
-the first upload of that package that declares either field. The requirement is named in the lane that
-owns the upload rather than repaired from the lane that measures it.
+One of the three pages it reads used to be a dead end, and the reader said so instead of skipping it:
+`platino-scan` published no `project_urls` and no home page, so whoever arrived from the index had no
+route back to the source, to this portfolio or to the offer. It was published as `PAGINA_HUERFANA` — a
+pending, not a red, because the artifact installs fine and a release must not be blocked by a form field
+— and it went out on the first upload of that package that declared either field. That upload is 1.5.8:
+its page now carries `Homepage`, `Documentation` and `Issues`, and `tools/verificar_servido.py` went from
+`rc 3` to `rc 0` without a line of the reader changing. The requirement was named in the lane that owns
+the upload rather than repaired from the lane that measures it, which is the only version of that
+sequence that leaves the control measuring.
 
 One surface it cannot reach from public infrastructure, and says so rather than skipping quietly: the tags
 of a package published from the private corpus live in a private object database, so the nightly reads its
@@ -149,11 +153,14 @@ index page but not its tags. The list of such repositories is declared in the re
 error — and if one of them ever becomes readable, the reader measures it like any other and turns red on
 disagreement.
 
-`frontera-runner 0.2.0` is also the reason the last line above is worth reading: `v0.2.0` had been
-published as a release while the tree it named still called itself `0.1.0`, so two repositories adopting
-the gate were receiving an executor that signed its receipts with the wrong version. The repair was a
-reader, not a reminder — a test now compares `pyproject.toml` to `frontera_runner.__version__` — and the
-tag was moved onto the tree whose manifest agrees, because nothing had reached the index yet.
+`frontera-runner` carries the reason that last line is worth reading: `v0.2.0` had been published as a
+release while the tree it named still called itself `0.1.0`, so two repositories adopting the gate were
+receiving an executor that signed its receipts with the wrong version. The repair was a reader, not a
+reminder — a test now compares `pyproject.toml` to `frontera_runner.__version__` — and the tag was moved
+onto the tree whose manifest agrees, because nothing had reached the index yet. The same gap opened again
+seven releases later in the other direction: eight tags existed with no version on the index at all,
+`0.2.0` being the last upload that worked, and `0.2.8` is the first one the workflow could dispatch back
+onto the index once the publisher was registered.
 
 Install is not the claim; the check is. **`platino-scan` 1.5.1 exists because 1.5.0 was confidently
 wrong.** The whole test is four lines and the digest below reproduces from them:
