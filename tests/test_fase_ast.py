@@ -3,7 +3,7 @@
 # HUELLA-TEST-FASE-AST-20261128
 """Banco de la particion por fase de compilacion (`tools/fase_ast.py`).
 
-El instrumento clona cuatro repositorios: la red no cabe en un test determinista.
+El instrumento clona seis repositorios: la red no cabe en un test determinista.
 Por eso el banco mide el JUICIO sobre fixtures sinteticos y, cuando hay compilador,
 mide el clasificador real contra un arbol de tres ficheros cuyo resultado se calculo
 a mano. Si no hay TypeScript, se salta con NO_MEDIDO y el motivo en voz alta: un

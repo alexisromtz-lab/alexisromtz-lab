@@ -258,11 +258,37 @@ util.ts:1   import type { RSSOptions } from './index.js';
 `util.ts:1` is a **type** import. TypeScript erases it; at runtime there is no cycle here at all. The
 instrument counts it as an edge, so it counts a cycle that cannot happen. This is not a rare shape:
 **1 362 of 5 025** relative import statements in astro's tree are erased at emit — `import type`,
-`export type`, or every specifier inline-typed — so **27,1 %** of its graph is compile-time. Across the
-four subjects the shape holds: `8 025` value edges against `3 249` type edges, `f = 0,2882`. (An
-earlier version of this page said `1 247` of `3 674` = `33,9 %`; that count restricted itself to `.js`
-specifiers and was hand-measured. `27,1 %` is a different universe — every relative specifier — and the
-two are not compared.)
+`export type`, or every specifier inline-typed — so **27,1 %** of its graph is compile-time.
+
+The four subjects measured first suggested a band. They do not survive a fifth:
+
+| sujeto | `E_val` | `E_type` | `f` | sobreconteo |
+|---|---|---|---|---|
+| `honojs/hono` | 784 | 420 | 0.3488 | 53,6 % |
+| `trpc/trpc` | 1 552 | 768 | 0.3310 | 49,5 % |
+| `withastro/astro` | 3 663 | 1 362 | 0.2710 | 37,2 % |
+| `TanStack/query` | 2 026 | 699 | 0.2565 | 34,5 % |
+| `vuejs/core` | 1 173 | 256 | **0.1791** | 21,8 % |
+| `nestjs/nest` | 4 329 | 234 | **0.0513** | 5,4 % |
+| **cohorte (6)** | **13 527** | **3 739** | **0.2166** | **27,6 %** |
+
+The first four are the corpus; the last two were added afterwards, as the out-of-sample falsifier that
+`f ∈ [0,20, 0,40]` implied, and they fire. `f` spans **0,0513–0,3488** — a factor of **6,8×** — so the
+share of a graph that is compile-time is not a constant of the ecosystem, and a per-repo correction
+factor would be wrong in both directions. What *is* invariant is the partition itself: every relative
+specifier is erased at emit or it is not. That is why the fix is a phase-aware reader and not a
+discount.
+
+The two axes are independent, and `nest` proves it: `98,8 %` of its specifiers carry `.js` and it
+resolves under `Node16` — the mirror is on, and coverage there is near one — yet only `5,1 %` of its
+edges are type-only. The `.js` share (a property of how the subject writes) says nothing about `f` (a
+property of its typing discipline), so neither number predicts the other.
+
+(An earlier version of this page said `1 247` of `3 674` = `33,9 %`; that count restricted itself to
+`.js` specifiers and was hand-measured. `27,1 %` is a different universe — every relative specifier —
+and the two are not compared. An even earlier version quoted `f = 0,2882` over four subjects as if it
+were an ecosystem constant; that figure is now the four-subject sub-case of the table above, and the
+falsifier it implied is the reason the last two rows exist.)
 
 To see whether that moves the numbers, I ran my own crude detector on the same clone — a regex
 resolver plus Tarjan, not the tool — over all edges and then over value-only edges:
