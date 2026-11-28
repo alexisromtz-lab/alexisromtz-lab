@@ -109,20 +109,34 @@ uvx platino-scan .                       # import graph — cycles, layer breaks
 uvx exact-lattice-quantiles --self-test  # exact phase margin, rational arithmetic · RC 0, 133 checks
 ```
 
-Served on 2026-11-27: `platino-scan 1.5.1` and `exact-lattice-quantiles 0.28.0`, both re-installed from
-[their](https://pypi.org/pypi/platino-scan/json) [index](https://pypi.org/pypi/exact-lattice-quantiles/json)
-in an empty directory before this line was written. `exact-lattice-quantiles` has a public source;
-`platino-scan` is published from the private corpus, so its package page is the only object that exists
-to check — said here rather than implied by a link that would 404.
+Served on 2026-11-28 (UTC): `platino-scan 1.5.3` and `exact-lattice-quantiles 0.28.0`, both re-installed
+from [their](https://pypi.org/pypi/platino-scan/json)
+[index](https://pypi.org/pypi/exact-lattice-quantiles/json) in an empty directory before this line was
+written. Each served version is anchored to a tagged commit — `platino-scan-v1.5.1` → `1a66e46d`,
+`platino-scan-v1.5.3` → `b241de81` — so the artifact has a point to return to, which is the difference
+between a release and an upload. `exact-lattice-quantiles` has a public source; `platino-scan` is published
+from the private corpus, so its package page is the only object that exists to check — and that page still
+carries no `project_urls`, said here rather than implied by a link that would 404.
 
 Install is not the claim; the check is. **`platino-scan` 1.5.1 exists because 1.5.0 was confidently
-wrong.** On a project whose `a.ts` imports `./b.js` under `moduleResolution: nodenext`, 1.5.0 counts
-that import as external, so the cycle behind it does not exist: `n_aristas` 0, verdict
-`ARQUITECTURA_SANA`, RC 0. 1.5.1 resolves the mirror and sees it: `n_aristas` 2, verdict
-`RIESGO_ESTRUCTURAL_ALTO`, RC 1 — same subject, `digest_sujeto` `sha256:d8b6cdcd…` in both runs. Both
-versions are served from the index today, which is why the version lives in this sentence and not in the
-command above: `uvx platino-scan` always hands you the newest, and what matters is that the newest is
-the one that is right rather than the one that is quiet.
+wrong.** The whole test is four lines and the digest below reproduces from them:
+
+```bash
+mkdir -p /tmp/mirror/src && cd /tmp/mirror
+printf '{"compilerOptions":{"module":"nodenext","moduleResolution":"nodenext","target":"es2022","strict":true}}\n' > tsconfig.json
+printf 'import { b } from "./b.js";\nexport const a = () => b() + 1;\n' > src/a.ts
+printf 'import { a } from "./a.js";\nexport const b = () => 1;\n' > src/b.ts
+uvx --from platino-scan==1.5.0 platino-scan . --json   # RC 0 · ARQUITECTURA_SANA · n_aristas 0 · 0 findings
+uvx --from platino-scan==1.5.3 platino-scan . --json   # RC 1 · RIESGO_ESTRUCTURAL_ALTO · n_aristas 2 · 1 finding
+```
+
+Measured on that fixture, `digest_sujeto` is **`sha256:7fdf31ee6713a0ec…` in all three versions** — 1.5.0,
+1.5.1 and 1.5.3 — so nothing about the subject changed; only what the scanner is able to see. 1.5.0 counts
+`./b.js` as an external import, so the cycle behind it does not exist: `n_aristas` 0, verdict
+`ARQUITECTURA_SANA`, RC 0. 1.5.1 and 1.5.3 resolve the mirror and report
+`src/a.ts -> src/b.ts -> src/a.ts` with `espejo_ts: true`. All three are still served from the index today,
+which is why the version lives in the command above and not in a bare `uvx platino-scan`: what matters is
+that the version you get is the one that is right, not the one that is quiet.
 
 <!-- HUELLA-PERFIL-OFERTA-2-20261030 -->
 
