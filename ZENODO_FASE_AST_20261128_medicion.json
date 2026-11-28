@@ -19,7 +19,20 @@
       "extends": null,
       "modo": null,
       "espejo": "NO_MEDIDO",
-      "modos_arbol": "21 · Bundler×14, NO_DECLARADO×5, NodeNext×2"
+      "modos_arbol": "21 · Bundler×14, NO_DECLARADO×5, NodeNext×2",
+      "emitido": true,
+      "medible": 1204,
+      "tipo_asintactico": 420,
+      "implicito": 0,
+      "excedente": 21,
+      "borrado": 420,
+      "f_emit": 0.3488372093023256,
+      "g": 0,
+      "sinref_pct": 0.0008305647840531562,
+      "perfil_sujeto": false,
+      "no_medibles": 0,
+      "fallos_emit": 0,
+      "verbatim": null
     },
     {
       "sujeto": "trpc",
@@ -39,7 +52,20 @@
       "extends": "./tsconfig.build.json",
       "modo": null,
       "espejo": "NO_MEDIDO",
-      "modos_arbol": "51 · Bundler×27, NO_DECLARADO×18, NodeNext×4, Node16×2"
+      "modos_arbol": "51 · Bundler×27, NO_DECLARADO×18, NodeNext×4, Node16×2",
+      "emitido": true,
+      "medible": 2320,
+      "tipo_asintactico": 768,
+      "implicito": 1,
+      "excedente": 0,
+      "borrado": 769,
+      "f_emit": 0.3314655172413793,
+      "g": 0.0004310344827586207,
+      "sinref_pct": 0.001293103448275862,
+      "perfil_sujeto": false,
+      "no_medibles": 0,
+      "fallos_emit": 0,
+      "verbatim": null
     },
     {
       "sujeto": "astro",
@@ -59,7 +85,20 @@
       "extends": "./configs/tsconfig.base.json",
       "modo": "NodeNext",
       "espejo": "ON",
-      "modos_arbol": "135 · NO_DECLARADO×87, NodeNext×46, Bundler×2"
+      "modos_arbol": "135 · NO_DECLARADO×87, NodeNext×46, Bundler×2",
+      "emitido": true,
+      "medible": 5025,
+      "tipo_asintactico": 1362,
+      "implicito": 1,
+      "excedente": 4,
+      "borrado": 1363,
+      "f_emit": 0.27124378109452735,
+      "g": 0.0001990049751243781,
+      "sinref_pct": 0.0007960199004975124,
+      "perfil_sujeto": false,
+      "no_medibles": 0,
+      "fallos_emit": 0,
+      "verbatim": null
     },
     {
       "sujeto": "query",
@@ -79,7 +118,20 @@
       "extends": null,
       "modo": "Bundler",
       "espejo": "OFF (Bundler)",
-      "modos_arbol": "210 · Bundler×170, NO_DECLARADO×38, Node10×1, NodeNext×1"
+      "modos_arbol": "210 · Bundler×170, NO_DECLARADO×38, Node10×1, NodeNext×1",
+      "emitido": true,
+      "medible": 2725,
+      "tipo_asintactico": 699,
+      "implicito": 0,
+      "excedente": 0,
+      "borrado": 699,
+      "f_emit": 0.2565137614678899,
+      "g": 0,
+      "sinref_pct": 0,
+      "perfil_sujeto": false,
+      "no_medibles": 0,
+      "fallos_emit": 0,
+      "verbatim": null
     },
     {
       "sujeto": "vue",
@@ -99,7 +151,20 @@
       "extends": null,
       "modo": "Bundler",
       "espejo": "OFF (Bundler)",
-      "modos_arbol": "4 · Bundler×4"
+      "modos_arbol": "4 · Bundler×4",
+      "emitido": true,
+      "medible": 1429,
+      "tipo_asintactico": 256,
+      "implicito": 0,
+      "excedente": 0,
+      "borrado": 256,
+      "f_emit": 0.17914625612316304,
+      "g": 0,
+      "sinref_pct": 0,
+      "perfil_sujeto": false,
+      "no_medibles": 0,
+      "fallos_emit": 2,
+      "verbatim": null
     },
     {
       "sujeto": "nest",
@@ -119,7 +184,47 @@
       "extends": null,
       "modo": "Node16",
       "espejo": "ON",
-      "modos_arbol": "99 · NodeNext×42, NO_DECLARADO×36, Node16×21"
+      "modos_arbol": "99 · NodeNext×42, NO_DECLARADO×36, Node16×21",
+      "emitido": true,
+      "medible": 4563,
+      "tipo_asintactico": 234,
+      "implicito": 720,
+      "excedente": 0,
+      "borrado": 954,
+      "f_emit": 0.20907297830374755,
+      "g": 0.15779092702169625,
+      "sinref_pct": 0.00021915406530791147,
+      "perfil_sujeto": true,
+      "no_medibles": 0,
+      "fallos_emit": 0,
+      "verbatim": null
     }
-  ]
+  ],
+  "cohorte_emitido": {
+    "universo_juzgado": 17266,
+    "tipo_asintactico": 3739,
+    "implicito": 722,
+    "borrado": 4461,
+    "f_emit": 0.258369,
+    "g": 0.041816,
+    "excedente": 25,
+    "fallos_emit": 2,
+    "no_medibles": 0,
+    "sujetos_con_perfil_propio": [
+      "nest"
+    ]
+  },
+  "hipotesis": {
+    "id": "H-P6-2",
+    "enunciado": "g > 0 en los seis sujetos y g <= 0,15",
+    "pre_registrada": "antes de la corrida del emisor (28-Nov-2026)",
+    "veredicto": "REFUTADA",
+    "causa": "g es exactamente 0 en hono, trpc(0,0004), astro(0,0002), query y vue; nest da 0,1578 > 0,15",
+    "superviviente": "f es cota inferior en los seis; su ajuste es propiedad de la disciplina de tipado del sujeto, no una constante del ecosistema"
+  },
+  "residuo_declarado": {
+    "excedente": "aristas que el emisor emite y ninguna arista de valor explica: 21 en hono, 4 en astro; no trazadas una a una",
+    "fallos_emit": "2 ficheros de vuejs/core que el emisor no pudo transpilar; no identificados por ruta en este volcado",
+    "import_require": "0 ocurrencias de import x = require(); forma declarada no medible, no silenciada"
+  }
 }
