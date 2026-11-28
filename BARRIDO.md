@@ -279,20 +279,55 @@ factor would be wrong in both directions. What *is* invariant is the partition i
 specifier is erased at emit or it is not. That is why the fix is a phase-aware reader and not a
 discount.
 
-`f` is also a **lower bound**. The partition is decided by syntax; the emitter decides by use. A
-relative specifier written `import { V } from "./m.js"` and referenced only in a type position
-carries no `type` keyword, yet `tsc` erases it too. Measured on the pinned compiler with three
-shapes, one emitted file each: `import type` erased, `import { V }` used only as `typeof V`
-**erased**, `import { V }` used as a value kept. The instrument files the middle shape under
-`E_val`, so `E_type` never overstates erasure and every overcount above is a floor, not an
-estimate. Closing that gap needs per-name usage analysis, or a diff of the emitted tree, which
-this instrument does not do: `NO_MEDIDO`. `tests/test_fase_ast.py` pins the asymmetry so it cannot
-be closed by accident.
+`f` is also a **lower bound**, and as of 28-Nov-2026 the gap is measured instead of assumed. The
+partition above is decided by syntax; the emitter decides by use. A relative specifier written
+`import { V } from "./m.js"` and referenced only in a type position carries no `type` keyword, yet
+`tsc` erases it too. `--emitido` therefore runs the pinned compiler's own emitter over every file
+and asks the one question syntax cannot answer: which edges that are *not* marked `type` disappear
+anyway. The two counts are kept on disjoint universes — syntax judges the marked ones (it is a
+tautology, the emitter never keeps them), the emitter judges only the unmarked ones — because
+counting survivors over the total made one file that imports the same specifier as both type and
+value subtract an erased edge twice and report a **negative** gap. That negative was the
+instrument's arithmetic, not the ecosystem's physics, and it is the reason this table exists in
+this form.
+
+| sujeto | `E_type` | `E_implicito` | `E_borrado` | `f` | `f_emit` | `g` |
+|---|---|---|---|---|---|---|
+| `honojs/hono` | 420 | **0** | 420 | 0.3488 | 0.3488 | +0.0000 |
+| `trpc/trpc` | 768 | 1 | 769 | 0.3310 | 0.3315 | +0.0004 |
+| `withastro/astro` | 1 362 | 1 | 1 363 | 0.2710 | 0.2712 | +0.0002 |
+| `TanStack/query` | 699 | **0** | 699 | 0.2565 | 0.2565 | +0.0000 |
+| `vuejs/core` | 256 | **0** | 256 | 0.1791 | 0.1791 | +0.0000 |
+| `nestjs/nest` | 234 | **720** | 954 | 0.0513 | **0.2091** | **+0.1578** |
+| **cohorte (6)** | **3 739** | **722** | **4 461** | **0.2166** | **0.2584** | **+0.0418** |
+
+The prediction registered before the run was `g > 0` in every subject and `g ≤ 0,15`. **It fired.**
+`g` is exactly zero in four of six — the syntax partition is not a lower bound that needs topping
+up, it is the whole answer for them — and `nest` lands at `+0,1578`, above the cap. So the honest
+statement is narrower than the one I wanted: `f` is a lower bound everywhere, tightly so in five
+subjects, and in `nest` it underreads erasure by a factor of **4,1×** because that codebase writes
+almost no `import type` (5,1 %) while importing services that are only ever used as constructor
+parameter types. The lower bound is real; its *tightness* is a property of the subject's typing
+discipline, exactly like `f` itself. What the emitter establishes is that it never erases less than
+syntax says — the direction is invariant even where the size is not.
+
+Two declarations this table needs to be read correctly. First, the emitter is configured from each
+subject's **own root `tsconfig.json`** for the three flags that move elision
+(`verbatimModuleSyntax`, `emitDecoratorMetadata`, `experimentalDecorators`); the declared default
+elsewhere is `verbatimModuleSyntax:false, target:ES2020, module:ESNext, moduleResolution:Bundler`.
+That is not a detail: judged with the default profile, `nest` appeared to erase 901 edges; judged
+with the `emitDecoratorMetadata:true` its own tsconfig declares, it erases 720. 181 of those
+"erasures" were the judge's default, not the project's compiler. Only the root file is read, so a
+monorepo's 154 distributed configs may declare something else per package. Second, the residue is
+published rather than hidden: 25 output edges across 17 266 are unexplained by any source edge
+(`excedente` — if it ever stops being small, `E_type` is misclassifying), 2 files failed to emit,
+and 0 edges were excluded as `import x = require()`.
 
 The two axes are independent, and `nest` proves it: `98,8 %` of its specifiers carry `.js` and it
 resolves under `Node16` — the mirror is on, and coverage there is near one — yet only `5,1 %` of its
-edges are type-only. The `.js` share (a property of how the subject writes) says nothing about `f` (a
-property of its typing discipline), so neither number predicts the other.
+edges are type-only, and the emitter still erases 20,9 % of them. The `.js` share (a property of how
+the subject writes) says nothing about `f` or about `g` (properties of its typing discipline), so
+none of the three predicts another.
 
 (An earlier version of this page said `1 247` of `3 674` = `33,9 %`; that count restricted itself to
 `.js` specifiers and was hand-measured. `27,1 %` is a different universe — every relative specifier —

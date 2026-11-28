@@ -26,10 +26,59 @@ sobre cuanto del grafo esta a caballo, no una tercera clase. Medido el
 28-Nov-2026, la clase «todo inline» aporta 11 aristas de 11 274 (0,1 %), asi que
 la particion binaria es la taxonomia honesta.
 
+COTA INFERIOR Y SU HUECO (`--emitido`). Este lector, por si solo, solo ve el
+`import type` EXPLICITO, de modo que su `f` es una COTA INFERIOR: el emisor borra
+ademas todo `import {V}` cuyos nombres se usan exclusivamente en posicion de tipo
+(`export type T = typeof V`, anotaciones, `implements`) y todo import cuyos nombres
+no se mencionan nunca. `--emitido` mide esa frontera con el juez que la decide —el
+propio emisor, via `ts.transpileModule` por archivo; la elision es local al archivo
+importador, y `--self-test` comprueba que coincide con el emit de un programa
+completo.
+
+La descomposicion es sobre universos DISJUNTOS, y esa es la unica forma de que el
+numero signifique algo:
+
+  · `E_type` (sintaxis): aristas marcadas `type`. No sobreviven nunca, por
+    construccion. Pedirle al emisor que lo confirme es pedirle una tautologia.
+  · `E_implicito` (emisor): aristas NO marcadas `type` que desaparecen al emitir
+    porque sus nombres solo se usan en posicion de tipo. Esto es lo unico que el
+    emisor aporta, y es lo que la sintaxis no puede ver.
+  · `E_borrado` = `E_type + E_implicito`, `f_emit` = `E_borrado / E_medible`,
+    `g` = `E_implicito / E_medible` = `f_emit - f`.
+
+Contar supervivientes sobre el total mezclaba los dos universos: un archivo que
+importa el MISMO especificador como tipo y como valor ve sobrevivir el especificador
+una sola vez, se le atribuye a la arista de tipo y `g` salia NEGATIVA (hono -0,0091,
+astro -0,0006 el 28-Nov-2026) por aritmetica de conteo, no por fisica. La columna
+`excedente` es la auditoria de esa separacion: aristas de salida que ninguna arista
+de valor explica. Si algun dia deja de ser 0, `E_type` esta mal clasificando.
+
+  · `sinref` = aristas de VALOR cuyos nombres no aparecen NUNCA fuera de una
+    declaracion import/export; es la parte del borrado implicito que es import
+    muerto. `E_implicito - sinref` es la elision de tipo implicita propiamente.
+
+Perfil del emit. El de defecto es `verbatimModuleSyntax:false` —el perfil que elide,
+que es aquel en el que existen los ciclos fantasma—, `target:ES2020`, `module:ESNext`
+y `moduleResolution:Bundler`. Pero el perfil que decide la elision de un proyecto no
+es el del instrumento: es el del SUJETO. `emitDecoratorMetadata:true` conserva
+imports que solo aparecen en el tipo de un parametro decorado, y juzgar ese fichero
+con el perfil de defecto inventaria elision donde el proyecto compila un import vivo
+(nest declara ese flag en su tsconfig raiz). Por eso los tres flags que cambian la
+elision —`verbatimModuleSyntax`, `emitDecoratorMetadata`, `experimentalDecorators`—
+se leen del tsconfig RAIZ del sujeto, se sustituyen en el perfil, y la fila publica
+`perfil_sujeto` para que el lector sepa que esa fila no se juzgo con el mismo juez
+que las demas. Limite declarado: solo se lee la raiz, y un monorepo con 154
+tsconfig distribuidos puede declarar cosas distintas por paquete.
+`E_medible` excluye las aristas de `import x = require()` y los archivos que las
+contienen, porque su forma emitida no es ESM y el extractor no puede juzgarlas; la
+columna `no_medibles` publica esa masa para que el lector sepa que proporcion del
+grafo quedo fuera del juicio.
+
 Uso:
     python3 -B tools/fase_ast.py                  # los 6 sujetos pinneados
     python3 -B tools/fase_ast.py --json           # filas crudas
     python3 -B tools/fase_ast.py --sujeto x=/ruta # mide un arbol local
+    python3 -B tools/fase_ast.py --emitido        # ademas mide la elision del emisor
     python3 -B tools/fase_ast.py --self-test      # banco de los falsadores
     python3 -B tools/fase_ast.py --conservar DIR  # no purga los clones
 
@@ -101,45 +150,132 @@ const clase = (isTypeOnly, names) => {
 };
 let dts = 0, escaneados = 0, estaticos = 0, estaticosJs = 0;
 
+// --- juicio del emisor (`--emitido`): la elision la decide el compilador, no yo ---
+const EMITIR = process.env.FASE_AST_EMITIR === '1';
+const CO_EMITIR = {
+  target: ts.ScriptTarget.ES2020,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  jsx: ts.JsxEmit.ReactJSX,
+  verbatimModuleSyntax: false,
+  isolatedModules: false,
+};
+let medible = 0, tipoAsintactico = 0, implicito = 0, excedente = 0, sinref = 0;
+let noMedibles = 0, archivosNoMedibles = 0, fallosEmit = 0;
+
+const TIPO = new Set(['whole_type', 'all_inline_type']);
+
+// Un unico clasificador para las dos cuentas: la de `f` y la del emisor. Dos
+// traversales con reglas parecidas divergen, y la divergencia se publica como si
+// fuera un hallazgo.
+function claseArista(n) {
+  if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text.startsWith('.')) {
+    const c = n.importClause, nombres = [];
+    if (c) {
+      if (c.name) nombres.push(c.name.text);
+      const nb = c.namedBindings;
+      if (nb && ts.isNamespaceImport(nb)) nombres.push(nb.name.text);
+      else if (nb && ts.isNamedImports(nb)) for (const e of nb.elements) nombres.push(e.name.text);
+    }
+    const names = c && c.namedBindings && ts.isNamedImports(c.namedBindings) ? c.namedBindings.elements : null;
+    const taxon = clase(c && c.isTypeOnly, names);
+    return { spec: n.moduleSpecifier.text, nombres: nombres, clase: 'import', taxon: taxon, tipo: TIPO.has(taxon) };
+  }
+  if (ts.isExportDeclaration(n) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text.startsWith('.')) {
+    const names = n.exportClause && ts.isNamedExports(n.exportClause)
+      ? n.exportClause.elements.map(e => ({ isTypeOnly: e.isTypeOnly })) : null;
+    const taxon = clase(!!n.isTypeOnly, names);
+    return { spec: n.moduleSpecifier.text, nombres: [], clase: 'export_from', taxon: taxon, tipo: TIPO.has(taxon) };
+  }
+  if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    const a = n.arguments[0];
+    if (a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) && a.text.startsWith('.'))
+      return { spec: a.text, nombres: [], clase: 'dynamic', taxon: 'value', tipo: false };
+    return null;
+  }
+  if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) {
+    const ex = n.moduleReference.expression;
+    if (ex && ts.isStringLiteral(ex) && ex.text.startsWith('.')) {
+      const taxon = n.isTypeOnly ? 'whole_type' : 'value';
+      return { spec: ex.text, nombres: [], clase: 'import_equals', taxon: taxon, tipo: TIPO.has(taxon) };
+    }
+  }
+  return null;
+}
+
+// Aristas relativas de un fuente ya parseado, con los nombres que liga cada una.
+function aristasLocales(sf) {
+  const out = [];
+  (function v(n) {
+    const a = claseArista(n);
+    if (a) out.push(a);
+    ts.forEachChild(n, v);
+  })(sf);
+  return out;
+}
+
+// Identificadores mencionados fuera de toda declaracion import/export: un nombre
+// ausente de este conjunto no puede ser usado como valor ni como tipo.
+function refsFuera(sf) {
+  const s = new Set();
+  (function v(n, dentro) {
+    const d = dentro || ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isImportEqualsDeclaration(n);
+    if (!d && ts.isIdentifier(n)) s.add(n.text);
+    ts.forEachChild(n, c => v(c, d));
+  })(sf, false);
+  return s;
+}
+
+// El emisor solo puede juzgar unas aristas: las que la sintaxis NO declara muertas.
+// Una arista marcada `type` no sobrevive nunca, por construccion, y pedirle al
+// emisor que lo confirme es pedirle que confirme la tautologia. Lo que aporta es
+// otra cosa: aristas de valor que desaparecen igual, porque sus nombres solo se
+// usan en posicion de tipo. Se cuentan sobre universos distintos y se publican
+// por separado; contarlas juntas hacia que un fichero que importa el MISMO
+// especificador como tipo y como valor restara una arista borrada y `g` saliera
+// negativa por aritmetica, no por fisica.
+function medirEmitido(f, texto, sf, aristas) {
+  if (aristas.some(a => a.clase === 'import_equals')) { archivosNoMedibles++; noMedibles += aristas.length; return; }
+  const refs = refsFuera(sf);
+  let tipoAristas = 0, valAristas = 0;
+  for (const a of aristas) {
+    if (a.tipo) { tipoAristas++; continue; }
+    valAristas++;
+    if (a.clase === 'import' && a.nombres.length && a.nombres.every(n => !refs.has(n))) sinref++;
+  }
+  let js;
+  try {
+    js = ts.transpileModule(texto, { compilerOptions: PERFIL, fileName: f }).outputText;
+  } catch (e) { fallosEmit++; return; }
+  const salida = aristasLocales(ts.createSourceFile(f + '.js', js, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS))
+    .filter(a => a.clase !== 'import_equals').length;
+  medible += aristas.length;
+  tipoAsintactico += tipoAristas;
+  implicito += Math.max(0, valAristas - salida);
+  excedente += Math.max(0, salida - valAristas);
+}
+
+
+const CONFIG = config(root);
+const PERFIL = perfilEmit(CONFIG);
+
 for (const [f, esDts] of ficheros) {
   if (esDts) { dts++; continue; }
   escaneados++;
-  const sf = ts.createSourceFile(f, fs.readFileSync(f, 'utf8'), ts.ScriptTarget.Latest, true,
+  const texto = fs.readFileSync(f, 'utf8');
+  const sf = ts.createSourceFile(f, texto, ts.ScriptTarget.Latest, true,
     /\.tsx$/.test(f) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  (function v(n) {
-    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
-      const s = n.moduleSpecifier.text;
-      if (s.startsWith('.')) {
-        estaticos++; if (/\.js$/.test(s)) estaticosJs++;
-        const c = n.importClause;
-        const names = c && c.namedBindings && ts.isNamedImports(c.namedBindings) ? c.namedBindings.elements : null;
-        bump('import', clase(c && c.isTypeOnly, names));
-      }
-    } else if (ts.isExportDeclaration(n) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) {
-      const s = n.moduleSpecifier.text;
-      if (s.startsWith('.')) {
-        estaticos++; if (/\.js$/.test(s)) estaticosJs++;
-        const names = n.exportClause && ts.isNamedExports(n.exportClause)
-          ? n.exportClause.elements.map(e => ({ isTypeOnly: e.isTypeOnly })) : null;
-        bump('export_from', clase(!!n.isTypeOnly, names));
-      }
-    } else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const a = n.arguments[0];
-      if (a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) && a.text.startsWith('.')) {
-        bump('dynamic', 'value');
-      }
-    } else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) {
-      const ex = n.moduleReference.expression;
-      if (ex && ts.isStringLiteral(ex) && ex.text.startsWith('.')) {
-        bump('import_equals', n.isTypeOnly ? 'whole_type' : 'value');
-      }
+  const aristas = aristasLocales(sf);
+  for (const a of aristas) {
+    if (a.clase === 'import' || a.clase === 'export_from') {
+      estaticos++; if (/\.js$/.test(a.spec)) estaticosJs++;
     }
-    ts.forEachChild(n, v);
-  })(sf);
+    bump(a.clase, a.taxon);
+  }
+  if (EMITIR) medirEmitido(f, texto, sf, aristas);
 }
 
 const suma = o => Object.values(o).reduce((a, b) => a + b, 0);
-const TIPO = new Set(['whole_type', 'all_inline_type']);
 let val = 0, tipo = 0, mixto = 0;
 for (const k of Object.keys(C)) {
   for (const [c, n] of Object.entries(C[k])) {
@@ -172,7 +308,7 @@ function modoDe(p, r) {
 
 function config(r) {
   const p = ts.findConfigFile(r, ts.sys.fileExists, 'tsconfig.json');
-  if (!p) return { tsconfig: null, declarado: null, extends: null, modo: null };
+  if (!p) return { tsconfig: null, declarado: null, extends: null, modo: null, verbatim: null };
   let crudo = {};
   try { crudo = ts.readConfigFile(p, ts.sys.readFile).config || {}; } catch (e) { crudo = {}; }
   const co = crudo.compilerOptions || {};
@@ -182,7 +318,23 @@ function config(r) {
     declarado: co.moduleResolution === undefined ? null : co.moduleResolution,
     extends: crudo.extends === undefined ? null : crudo.extends,
     modo: (m === 'NO_DECLARADO' || m === 'ILEGIBLE') ? null : m,
+    verbatim: co.verbatimModuleSyntax === undefined ? null : !!co.verbatimModuleSyntax,
+    decoradores: co.emitDecoratorMetadata === true,
+    experimental: co.experimentalDecorators === true,
   };
+}
+
+// El perfil del emit no es del instrumento, es del SUJETO. `emitDecoratorMetadata`
+// hace que el emisor conserve imports que solo aparecen en tipos de parametro de un
+// constructor decorado; juzgar esos ficheros con el perfil por defecto inventaria
+// elision donde el proyecto compila un import vivo. Donde el sujeto no declara, el
+// perfil por defecto es el declarado arriba y se publica como tal.
+function perfilEmit(co) {
+  const p = Object.assign({}, CO_EMITIR);
+  if (co && co.verbatim === true) p.verbatimModuleSyntax = true;
+  if (co && co.decoradores === true) p.emitDecoratorMetadata = true;
+  if (co && co.experimental === true) p.experimentalDecorators = true;
+  return p;
 }
 
 // Un monorepo no se lee por su raiz: se publica la distribucion para que el
@@ -216,8 +368,29 @@ process.stdout.write(JSON.stringify({
   mixto: mixto,
   mixto_pct: total ? mixto / total : null,
   js_pct: estaticos ? estaticosJs / estaticos : null,
+  emitido: EMITIR ? {
+    medible: medible,
+    tipo_asintactico: tipoAsintactico,
+    implicito: implicito,
+    excedente: excedente,
+    val_emit: medible - (tipoAsintactico + implicito),
+    borrado: tipoAsintactico + implicito,
+    f_emit: medible ? (tipoAsintactico + implicito) / medible : null,
+    g: medible ? implicito / medible : null,
+    sinref: sinref,
+    sinref_pct: medible ? sinref / medible : null,
+    no_medibles: noMedibles,
+    archivos_no_medibles: archivosNoMedibles,
+    fallos_emit: fallosEmit,
+    perfil: {
+      verbatim: PERFIL.verbatimModuleSyntax === true,
+      decoradores: PERFIL.emitDecoratorMetadata === true,
+      experimental: PERFIL.experimentalDecorators === true,
+      sujeto: CONFIG.decoradores || CONFIG.verbatim === true,
+    },
+  } : null,
   detalle: C,
-  config: config(root),
+  config: CONFIG,
   arbol: modosArbol(root),
 }));
 """
@@ -294,15 +467,16 @@ def _clonar(repo: str, sha: str, destino: Path) -> tuple[str | None, str]:
     return sha[:7], "clonado"
 
 
-def _medir(raiz: Path, ts_modulo: str) -> dict:
+def _medir(raiz: Path, ts_modulo: str, emitir: bool = False) -> dict:
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
         fh.write(_JS)
         ruta = fh.name
     try:
         out = subprocess.run(
             [shutil.which("node") or "node", ruta, str(raiz)],
-            capture_output=True, text=True, timeout=900,
-            env={**__import__("os").environ, "TS_MODULE": ts_modulo},
+            capture_output=True, text=True, timeout=1800,
+            env={**__import__("os").environ, "TS_MODULE": ts_modulo,
+                 "FASE_AST_EMITIR": "1" if emitir else "0"},
         )
         if out.returncode != 0:
             raise RuntimeError((out.stderr or out.stdout).strip()[-400:] or out.returncode)
@@ -313,6 +487,7 @@ def _medir(raiz: Path, ts_modulo: str) -> dict:
 
 def fila(etiqueta: str, medicion: dict, sha_leido: str, nota: str) -> dict:
     cfg = medicion.get("config") or {}
+    em = medicion.get("emitido")
     modo = cfg.get("modo")
     if modo is None:
         espejo = "NO_MEDIDO"
@@ -336,6 +511,19 @@ def fila(etiqueta: str, medicion: dict, sha_leido: str, nota: str) -> dict:
         "extends": cfg.get("extends"),
         "modo": modo,
         "espejo": espejo,
+        "verbatim": cfg.get("verbatim"),
+        "emitido": em.get("medible") is not None if em else False,
+        "medible": (em or {}).get("medible"),
+        "tipo_asintactico": (em or {}).get("tipo_asintactico"),
+        "implicito": (em or {}).get("implicito"),
+        "excedente": (em or {}).get("excedente"),
+        "borrado": (em or {}).get("borrado"),
+        "f_emit": (em or {}).get("f_emit"),
+        "g": (em or {}).get("g"),
+        "sinref_pct": (em or {}).get("sinref_pct"),
+        "perfil_sujeto": ((em or {}).get("perfil") or {}).get("sujeto", False),
+        "no_medibles": (em or {}).get("no_medibles"),
+        "fallos_emit": (em or {}).get("fallos_emit"),
         "modos_arbol": _modos(medicion.get("arbol") or {}),
     }
 
@@ -352,14 +540,21 @@ def _modos(arbol: dict) -> str:
 
 
 def tabla(filas: list[dict]) -> str:
+    em = any(r["emitido"] for r in filas)
     cab = (
-        "| sujeto | commit | ficheros | estaticos | E_val | E_type | f | mixto | .js | modo (raiz) | espejo_ts | tsconfig en el arbol |\n"
-        "|---|---|---|---|---|---|---|---|---|---|---|---|\n"
+        "| sujeto | commit | ficheros | estaticos | E_val | E_type | f | mixto | .js | modo (raiz) | espejo_ts | tsconfig en el arbol |"
+        + (" E_borrado / E_medible | f_emit | g |" if em else "")
+        + "\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|"
+        + ("---|---|---|" if em else "")
+        + "\n"
     )
     cuerpo = "".join(
         f"| `{r['sujeto']}` | `{r['commit']}` | {r['ficheros']} | {r['estaticos']} | {r['val']} | {r['tipo']} | "
         f"**{r['f']:.4f}** | {_pct(r['mixto_pct'])} | {_pct(r['js_pct'])} | "
-        f"{r['modo'] or 'NO_MEDIDO'} | {r['espejo']} | {r['modos_arbol']} |\n"
+        f"{r['modo'] or 'NO_MEDIDO'} | {r['espejo']} | {r['modos_arbol']} |"
+        + (f" {r['borrado']} / {r['medible']} | **{r['f_emit']:.4f}** | {r['g']:+.4f} |" if em else "")
+        + "\n"
         for r in filas
     )
     return cab + cuerpo + _cohorte(filas)
@@ -376,9 +571,37 @@ def _cohorte(filas: list[dict]) -> str:
     if not total:
         return ""
     fs = [r["f"] for r in filas if r["f"] is not None]
-    return (
+    linea = (
         f"| **cohorte** | {len(filas)} sujetos | | {sum(r['estaticos'] for r in filas)} | {val} | {tipo} | "
-        f"**{tipo / total:.4f}** | | | | | banda {min(fs):.4f}-{max(fs):.4f} · sobreconteo {total / val - 1:.1%} |\n"
+        f"**{tipo / total:.4f}** | | | | | banda {min(fs):.4f}-{max(fs):.4f} · sobreconteo {total / val - 1:.1%} |"
+    )
+    if not any(r["emitido"] for r in filas):
+        return linea + "\n"
+    med = sum(r["medible"] for r in filas)
+    bor = sum(r["borrado"] for r in filas)
+    f_emit = bor / med if med else None
+    impl = sum(r["implicito"] or 0 for r in filas)
+    if f_emit is None:
+        nota = " NO_MEDIDO | | |\n"
+    else:
+        nota = f" {bor} / {med} | **{f_emit:.4f}** | {impl / med:+.4f} |\n"
+    pie = (
+        f"\nborrado no medible (`import x = require()`): {sum(r['no_medibles'] or 0 for r in filas)} aristas · "
+        f"elision implicita medida por el emisor: {impl} aristas ({impl / med:.1%} del universo juzgado) · "
+        f"aristas del emisor sin explicacion: {sum(r['excedente'] or 0 for r in filas)} · "
+        f"fallos del emisor: {sum(r['fallos_emit'] or 0 for r in filas)} archivos"
+        f"{_perfil(filas)}"
+    )
+    return linea + nota + pie + "\n"
+
+
+def _perfil(filas: list[dict]) -> str:
+    propios = [r["sujeto"] for r in filas if r["perfil_sujeto"]]
+    if not propios:
+        return ""
+    return (
+        f" · juzgados con SU tsconfig, no con el perfil de defecto: {', '.join(propios)} "
+        f"(declaran `verbatimModuleSyntax` / `emitDecoratorMetadata` / `experimentalDecorators`)"
     )
 
 
@@ -442,11 +665,56 @@ def self_test(explicito: str | None = None) -> int:
     arbol = m.get("arbol") or {}
     if arbol.get("total") != 1 or (arbol.get("cuenta") or {}).get("NodeNext") != 1:
         fallos.append(f"arbol mal contado: {arbol}")
+    if m.get("emitido") is not None:
+        fallos.append("el banco sin --emitido no debe publicar una medicion del emisor")
+    if fila("x", m, "0000000", "banco")["emitido"]:
+        fallos.append("la fila sin --emitido se declara medida por el emisor")
+
+    # Banco del emisor: cada forma tiene un veredicto del compilador, no del ojo.
+    with tempfile.TemporaryDirectory() as tmp:
+        banco = Path(tmp)
+        for nombre, cuerpo in {
+            "z1.ts": "export type A = number;\n",
+            "z2.ts": "export const V = 1;\n",
+            "z3.ts": "export const V = 2;\n",
+            "z4.ts": "export const S = 4;\n",
+            "z5.ts": "export const N = 5;\n",
+            "z6.ts": "export interface G { a: number }\n",
+            "s1.ts": "import type { A } from './z1';\nexport const x: A = 1;\n",
+            "s2.ts": "import { V } from './z2';\nexport type T = typeof V;\nexport const y = 1;\n",
+            "s3.ts": "import { V } from './z3';\nexport const z = V;\n",
+            "s4.ts": "import './z4';\nexport const w = 4;\n",
+            "s5.ts": "import { N } from './z5';\nexport const q = 1;\n",
+            "s6.ts": "import { G } from './z6';\nexport const g: G = { a: 1 };\n",
+        }.items():
+            (banco / nombre).write_text(cuerpo, encoding="utf-8")
+        e = _medir(banco, ts_modulo, emitir=True)
+    em = e.get("emitido") or {}
+    if (em.get("medible"), em.get("val_emit"), em.get("borrado"), em.get("sinref")) != (6, 2, 4, 1):
+        fallos.append(
+            f"emisor: medible/val_emit/borrado/sinref = "
+            f"{em.get('medible')}/{em.get('val_emit')}/{em.get('borrado')}/{em.get('sinref')} (esperado 6/2/4/1)"
+        )
+    if (em.get("tipo_asintactico"), em.get("implicito"), em.get("excedente")) != (1, 3, 0):
+        fallos.append(
+            f"emisor: tipo/implicito/excedente = "
+            f"{em.get('tipo_asintactico')}/{em.get('implicito')}/{em.get('excedente')} (esperado 1/3/0)"
+        )
+    if em.get("sinref", 0) > em.get("implicito", 0):
+        fallos.append(f"emisor: sinref={em.get('sinref')} > implicito={em.get('implicito')}, imposible")
+    if em.get("no_medibles") != 0 or em.get("fallos_emit") != 0:
+        fallos.append(f"emisor: no_medibles={em.get('no_medibles')} fallos={em.get('fallos_emit')} (esperado 0/0)")
+    if em.get("f_emit") is None or abs(em["f_emit"] - 4 / 6) > 1e-9:
+        fallos.append(f"emisor: f_emit={em.get('f_emit')} (esperado 0.6667)")
+    if em.get("f_emit") is None or e["f"] is None or em["f_emit"] < e["f"]:
+        fallos.append(f"cota inferior violada: f_emit={em.get('f_emit')} < f={e['f']}")
+    if not fila("x", e, "0000000", "banco")["emitido"]:
+        fallos.append("la fila con --emitido no publica la medicion del emisor")
     if fallos:
         for f in fallos:
             print(f"FALLA {f}", file=sys.stderr)
         return 1
-    print("BANCO OK: clasificacion 8/8 · universo 1 dts · estaticos 8 · particion 6/3/9 · mixto 2 · extends NodeNext · arbol 1 (RC 0)")
+    print("BANCO OK: clasificacion 8/8 · universo 1 dts · estaticos 8 · particion 6/3/9 · mixto 2 · extends NodeNext · arbol 1 · emisor 6/2/4 · implicito 3 · sinref 1 (RC 0)")
     return 0
 
 
@@ -461,6 +729,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--permitir-otra-version", action="store_true",
                    help="mide con una version distinta de la pinneada (la fila lo declara)")
     p.add_argument("--self-test", action="store_true", help="banco de los falsadores")
+    p.add_argument("--emitido", action="store_true",
+                   help="mide ademas la elision real del emisor: f_emit, g, sinref")
     args = p.parse_args(argv)
 
     if args.self_test:
@@ -507,7 +777,7 @@ def main(argv: list[str] | None = None) -> int:
     filas = []
     try:
         for etiqueta, raiz, sha, nota in objetivo:
-            filas.append(fila(etiqueta, _medir(raiz, ts_modulo), sha, nota))
+            filas.append(fila(etiqueta, _medir(raiz, ts_modulo, emitir=args.emitido), sha, nota))
     finally:
         if temporal is not None and args.conservar is None and args.cache is None:
             shutil.rmtree(temporal, ignore_errors=True)
