@@ -154,6 +154,78 @@ side, and it comes with a warning that belongs with it: a cycle can only be foun
 resolved, and astro resolved 19 % of its edges. A low cycle rate over a graph that is 81 % unwalked is
 not a clean architecture. It is a dark room.
 
+
+## Turning the light on, in a control clone
+
+That last sentence is cheap to test, so I tested it: same commit, same instrument, one line changed.
+
+| | astro's root `tsconfig.json` | `espejo_ts` | `cobertura` | aristas resueltas | ciclos |
+|---|---|---|---|---|---|
+| control | `"extends": "./configs/tsconfig.base.json"` | `NO_MEDIDO` | 0.1929 | 951 | 1 |
+| experiment | one line added: `"compilerOptions": { "moduleResolution": "nodenext" }` | `on (nodenext)` | **0.74** | **3597** | **19** |
+
+Reproduce it:
+
+```bash
+rm -rf /tmp/astro_ctl && git init -q /tmp/astro_ctl && cd /tmp/astro_ctl && \
+  git remote add origin https://github.com/withastro/astro.git && \
+  git fetch -q --depth 1 origin d5af08b89ffd1dd0bafe6eb08be8cb7d821a021b && git checkout -q FETCH_HEAD && \
+  uvx --from platino-scan==1.5.8 platino-scan . --json > /tmp/astro_base.json
+# then declare the mode the base config already declares, and re-run
+python3 - <<'EOF'
+import pathlib
+p = pathlib.Path("tsconfig.json"); s = p.read_text()
+p.write_text(s.replace('"extends": "./configs/tsconfig.base.json",',
+  '"extends": "./configs/tsconfig.base.json",\n  "compilerOptions": { "moduleResolution": "nodenext" },', 1))
+EOF
+uvx --from platino-scan==1.5.8 platino-scan . --json > /tmp/astro_exp.json
+```
+
+Two things follow, and the second one is worth more than the first.
+
+**The mechanism is confirmed rather than argued.** One config line, declared instead of inherited,
+recovers 2 646 edges. The prediction I wrote down before running this was "coverage above 0.95" and it
+was wrong: 0.74. What is left over is mostly explicable — 1 264 edges stay unresolved, and of the
+relative `.js` specifiers in the tree, 1 039 point at paths with no `.ts` sibling at all, which is
+either a real `.js` file or a specifier to nothing. A wrong prediction that leaves a measurable
+residue is worth more than a right one that leaves nothing.
+
+**The published cycle count for astro was an artifact of the reader.** `1` → `19`, with nothing
+changed but that line. The `1` in the table is not a property of astro; it is what the instrument sees
+through the mode it could read. That is a defect in the number I published yesterday, and it is
+upstream of the page: the row is honest about the mode, the count is still wrong.
+
+## A third thing the light shows, and it is not the mirror
+
+With the mode on, one of the 19 cycles is this one, two modules in `packages/astro-rss/src`:
+
+```
+index.ts:5  import { createCanonicalURL, isValidURL } from './util.js';
+util.ts:1   import type { RSSOptions } from './index.js';
+```
+
+`util.ts:1` is a **type** import. TypeScript erases it; at runtime there is no cycle here at all. The
+instrument counts it as an edge, so it counts a cycle that cannot happen. This is not a rare shape:
+**1 247 of the 3 674** relative `.js` import statements in astro's tree are declared `import type` or
+`export type` — **33,9 %** of the graph is compile-time.
+
+To see whether that moves the numbers, I ran my own crude detector on the same clone — a regex
+resolver plus Tarjan, not the tool — over all edges and then over value-only edges:
+
+| mis aristas | componentes cíclicas | módulos en ciclo |
+|---|---|---|
+| todas | 15 | 51 |
+| sólo valor | **4** | **12** |
+
+Those are **not** the tool's numbers: my resolver covers 2 736 edges where the tool covers 3 597, so
+the two are not comparable in absolute terms and I am not publishing them as if they were. But the
+direction is unambiguous: dropping type-only edges cuts cyclic components by roughly three quarters.
+
+Which means the sentence `RIESGO_ESTRUCTURAL_ALTO` on all four TypeScript rows is a judgement over a
+graph in which a third of the edges are not runtime edges. It may well be the right judgement — astro
+does have value cycles, my crude pass finds 12 modules in them. But the verdict, as published, does
+not distinguish "this code has a runtime cycle problem" from "this code declares a lot of types".
+
 ## The one finding worth a human read
 
 Of the 29 TypeScript candidates, one is not a fixture, not generated and not a test:
