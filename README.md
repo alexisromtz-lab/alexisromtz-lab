@@ -106,17 +106,19 @@ object that can go stale and the one a visitor can check without me:
 
 ```bash
 uvx platino-scan .                       # import graph — cycles, layer breaks, barrels · RC 0 clean / RC 1 findings
-uvx exact-lattice-quantiles --self-test  # exact phase margin, rational arithmetic · RC 0, 133 checks
+uvx exact-lattice-quantiles --self-test  # exact phase margin, rational arithmetic · RC 0, 136 checks
 ```
 
-Served on 2026-11-28 (UTC): `platino-scan 1.5.3` and `exact-lattice-quantiles 0.28.0`, both re-installed
+Served on 2026-11-28 (UTC): `platino-scan 1.5.3` and `exact-lattice-quantiles 0.29.0`, both re-installed
 from [their](https://pypi.org/pypi/platino-scan/json)
 [index](https://pypi.org/pypi/exact-lattice-quantiles/json) in an empty directory before this line was
 written. Each served version is anchored to a tagged commit — `platino-scan-v1.5.1` → `1a66e46d`,
-`platino-scan-v1.5.3` → `b241de81` — so the artifact has a point to return to, which is the difference
-between a release and an upload. `exact-lattice-quantiles` has a public source; `platino-scan` is published
-from the private corpus, so its package page is the only object that exists to check — and that page still
-carries no `project_urls`, said here rather than implied by a link that would 404.
+`platino-scan-v1.5.3` → `b241de81`, `v0.29.0` → `2251d4e6` — so the artifact has a point to return to,
+which is the difference between a release and an upload. `exact-lattice-quantiles` has a public source and
+a deposited DOI, `10.5281/zenodo.24601553`, named in the `CITATION.cff` that GitHub renders as *Cite this
+repository*; `platino-scan` is published from the private corpus, so its package page is the only object
+that exists to check — and that page still carries no `project_urls`, said here rather than implied by a
+link that would 404.
 
 Install is not the claim; the check is. **`platino-scan` 1.5.1 exists because 1.5.0 was confidently
 wrong.** The whole test is four lines and the digest below reproduces from them:
