@@ -136,6 +136,13 @@ and nothing exported, reproduces every figure in the paragraph above:
 python3 tools/verificar_servido.py
 ```
 
+One of the three pages it reads is a dead end, and the reader says so instead of skipping it: `platino-scan`
+publishes no `project_urls` and no home page, so whoever arrives from the index has no route back to the
+source, to this portfolio or to the offer. That is published as `PAGINA_HUERFANA` — a pending, not a red,
+because the artifact installs fine and a release must not be blocked by a form field — and it goes out on
+the first upload of that package that declares either field. The requirement is named in the lane that
+owns the upload rather than repaired from the lane that measures it.
+
 One surface it cannot reach from public infrastructure, and says so rather than skipping quietly: the tags
 of a package published from the private corpus live in a private object database, so the nightly reads its
 index page but not its tags. The list of such repositories is declared in the reader, not inferred from an
