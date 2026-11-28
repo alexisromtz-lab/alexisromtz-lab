@@ -17,6 +17,22 @@ git clone -q https://github.com/alexisromtz-lab/alexisromtz-lab && cd alexisromt
 python3 -B tools/barrido_publico.py          # clones into a temp dir, purges it, prints this table
 ```
 
+Or run one instrument on a repository of your own, cold, straight from the index — no clone of mine,
+no token, nothing to install:
+
+```bash
+cd /path/to/your/repo
+uvx --from platino-scan==1.5.8 platino-scan . --json          # cycles and coupling across modules
+uvx --from frontera-runner==0.2.8 ceros-implicitos . --json   # implicit zeros in Python
+```
+
+Four fields and you are done: `digest_sujeto` is the handle worth quoting (it names the tree, not the
+run), `hallazgos[].archivo` is the locus, `cobertura_resolucion` is how much of the module graph the
+resolver could actually walk, and `espejo_ts` says whether it even had a rule for `.ts` imports. If
+coverage is below 0.9, the cycle count is a **lower bound**, not a measurement — the section further
+down is the one where I found that out the expensive way.
+
+
 | sujeto | commit | instrumento | rc | poblacion | hallazgos | tasa/1k | digest | nota |
 |---|---|---|---|---|---|---|---|---|
 | textualize/rich | 3a109cc | ceros-implicitos 0.2.8 | 1 | 212 | 18 | 84.9 | — | podados ['.git'] |
