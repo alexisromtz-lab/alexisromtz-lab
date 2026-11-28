@@ -98,6 +98,32 @@ already pointed at my own repository, in public, with their red days intact.
 | 9 | [`platino-ai-gate`](https://github.com/alexisromtz-lab/platino-ai-gate) | two git hooks that make every commit declare which model wrote it — and reject `Model: none` on real code |
 | 10 | [`corpus-medido`](https://github.com/alexisromtz-lab/corpus-medido) | the citable layer: the measurement rules in seven families, with every deposited note and the checksum that verifies it — the count is the badge above, read from `badges/reglas.json` |
 
+<!-- HUELLA-PERFIL-INSTALABLE-MEDIDO-20261127 -->
+
+**Ten repositories you clone, two packages you install.** The two belong to the same discipline — they
+are readable, re-runnable, and they fail closed — but they are published artifacts, so the index is the
+object that can go stale and the one a visitor can check without me:
+
+```bash
+uvx platino-scan .                       # import graph — cycles, layer breaks, barrels · RC 0 clean / RC 1 findings
+uvx exact-lattice-quantiles --self-test  # exact phase margin, rational arithmetic · RC 0, 133 checks
+```
+
+Served on 2026-11-27: `platino-scan 1.5.1` and `exact-lattice-quantiles 0.28.0`, both re-installed from
+[their](https://pypi.org/pypi/platino-scan/json) [index](https://pypi.org/pypi/exact-lattice-quantiles/json)
+in an empty directory before this line was written. `exact-lattice-quantiles` has a public source;
+`platino-scan` is published from the private corpus, so its package page is the only object that exists
+to check — said here rather than implied by a link that would 404.
+
+Install is not the claim; the check is. **`platino-scan` 1.5.1 exists because 1.5.0 was confidently
+wrong.** On a project whose `a.ts` imports `./b.js` under `moduleResolution: nodenext`, 1.5.0 counts
+that import as external, so the cycle behind it does not exist: `n_aristas` 0, verdict
+`ARQUITECTURA_SANA`, RC 0. 1.5.1 resolves the mirror and sees it: `n_aristas` 2, verdict
+`RIESGO_ESTRUCTURAL_ALTO`, RC 1 — same subject, `digest_sujeto` `sha256:d8b6cdcd…` in both runs. Both
+versions are served from the index today, which is why the version lives in this sentence and not in the
+command above: `uvx platino-scan` always hands you the newest, and what matters is that the newest is
+the one that is right rather than the one that is quiet.
+
 <!-- HUELLA-PERFIL-OFERTA-2-20261030 -->
 
 ## The offer — two links, both live today
