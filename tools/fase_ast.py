@@ -27,7 +27,7 @@ sobre cuanto del grafo esta a caballo, no una tercera clase. Medido el
 la particion binaria es la taxonomia honesta.
 
 Uso:
-    python3 -B tools/fase_ast.py                  # los 4 sujetos pinneados
+    python3 -B tools/fase_ast.py                  # los 6 sujetos pinneados
     python3 -B tools/fase_ast.py --json           # filas crudas
     python3 -B tools/fase_ast.py --sujeto x=/ruta # mide un arbol local
     python3 -B tools/fase_ast.py --self-test      # banco de los falsadores
@@ -61,11 +61,17 @@ from pathlib import Path
 
 VERSION_MEDIDA = "5.9.3"
 
+# Los cuatro primeros son el corpus con el que se midio la banda [0,20, 0,40].
+# Los dos ultimos entran despues, como falsador fuera de muestra de esa banda, y la
+# disparan: f=0,1791 (vue) y f=0,0513 (nest). Se quedan en la lista porque el
+# instrumento debe reproducir la refutacion, no solo el resultado que gusto.
 SUJETOS = [
     {"etiqueta": "hono", "repo": "honojs/hono", "sha": "717dc17cb80bff270ddc557614fe3c3e1b916a1f"},
     {"etiqueta": "trpc", "repo": "trpc/trpc", "sha": "07180f3a07094649340d864db9f5cb4a22dfbe7b"},
     {"etiqueta": "astro", "repo": "withastro/astro", "sha": "d5af08b89ffd1dd0bafe6eb08be8cb7d821a021b"},
     {"etiqueta": "query", "repo": "TanStack/query", "sha": "e7916a9e2eb695531fe3aa7bc9983e3bc734889a"},
+    {"etiqueta": "vue", "repo": "vuejs/core", "sha": "f03b8ef784ff258dd84f5107d91534d437bbf378"},
+    {"etiqueta": "nest", "repo": "nestjs/nest", "sha": "50e2c19281fdcd2667d2667dfc4b907b376b851b"},
 ]
 
 MODO_ESPEJO = {"Node16", "NodeNext"}
