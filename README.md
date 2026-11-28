@@ -100,25 +100,35 @@ already pointed at my own repository, in public, with their red days intact.
 
 <!-- HUELLA-PERFIL-INSTALABLE-MEDIDO-20261127 -->
 
-**Ten repositories you clone, two packages you install.** The two belong to the same discipline — they
+**Ten repositories you clone, three packages you install.** The three belong to the same discipline — they
 are readable, re-runnable, and they fail closed — but they are published artifacts, so the index is the
 object that can go stale and the one a visitor can check without me:
 
 ```bash
-uvx platino-scan .                       # import graph — cycles, layer breaks, barrels · RC 0 clean / RC 1 findings
-uvx exact-lattice-quantiles --self-test  # exact phase margin, rational arithmetic · RC 0, 136 checks
+uvx platino-scan .                             # import graph — cycles, layer breaks, barrels · RC 0 clean / RC 1 findings
+uvx exact-lattice-quantiles --self-test        # exact phase margin, rational arithmetic · RC 0, 136 checks
+uvx --from frontera-runner ceros-implicitos .  # zeros a tree writes without measuring · RC 1 findings / RC 2 nothing to measure
 ```
 
-Served on 2026-11-28 (UTC): `platino-scan 1.5.3` and `exact-lattice-quantiles 0.29.0`, both re-installed
-from [their](https://pypi.org/pypi/platino-scan/json)
-[index](https://pypi.org/pypi/exact-lattice-quantiles/json) in an empty directory before this line was
-written. Each served version is anchored to a tagged commit — `platino-scan-v1.5.1` → `1a66e46d`,
-`platino-scan-v1.5.3` → `b241de81`, `v0.29.0` → `2251d4e6` — so the artifact has a point to return to,
-which is the difference between a release and an upload. `exact-lattice-quantiles` has a public source and
-a deposited DOI, `10.5281/zenodo.24601553`, named in the `CITATION.cff` that GitHub renders as *Cite this
-repository*; `platino-scan` is published from the private corpus, so its package page is the only object
-that exists to check — and that page still carries no `project_urls`, said here rather than implied by a
-link that would 404.
+Served on 2026-11-28 (UTC): `platino-scan 1.5.3`, `exact-lattice-quantiles 0.29.0` and
+`frontera-runner 0.2.0`, each re-installed from
+[its](https://pypi.org/pypi/platino-scan/json)
+[index](https://pypi.org/pypi/exact-lattice-quantiles/json)
+[page](https://pypi.org/pypi/frontera-runner/json) in an empty directory before this line was written.
+Each served version is anchored to a tagged commit — `platino-scan-v1.5.1` → `1a66e46d`,
+`platino-scan-v1.5.3` → `b241de81`, `v0.29.0` → `2251d4e6`, `v0.2.0` → `1276621` — so the artifact has a
+point to return to, which is the difference between a release and an upload. `exact-lattice-quantiles` has
+a public source and a deposited DOI, `10.5281/zenodo.24601553`, named in the `CITATION.cff` that GitHub
+renders as *Cite this repository*; `frontera-runner` has a public source but no deposit yet, so its tag is
+the only point of return. `platino-scan` is published from the private corpus and has neither, so its
+package page is the only object that exists to check — and that page still carries no `project_urls`, said
+here rather than implied by a link that would 404.
+
+`frontera-runner 0.2.0` is also the reason the last line above is worth reading: `v0.2.0` had been
+published as a release while the tree it named still called itself `0.1.0`, so two repositories adopting
+the gate were receiving an executor that signed its receipts with the wrong version. The repair was a
+reader, not a reminder — a test now compares `pyproject.toml` to `frontera_runner.__version__` — and the
+tag was moved onto the tree whose manifest agrees, because nothing had reached the index yet.
 
 Install is not the claim; the check is. **`platino-scan` 1.5.1 exists because 1.5.0 was confidently
 wrong.** The whole test is four lines and the digest below reproduces from them:
