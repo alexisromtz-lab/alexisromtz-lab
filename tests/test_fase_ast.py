@@ -17,6 +17,8 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
   · una columna que no cuadra en la tabla       -> el banco cuenta celdas, no confia
   · un `export type` contado como arista viva   -> E_type, y el ciclo fantasma no existe
   · `import { type A, b }` fuera de la particion -> se nota en `mixto`, no se suma dos veces
+  · el emisor borra lo que la sintaxis no marca -> `g = f_emit - f`: `f` es cota inferior
+  · `import x = require()` juzgado como ESM      -> se declara NO medible, no se adivina
 """
 
 from __future__ import annotations
@@ -54,6 +56,20 @@ def _medicion(modo=None, arbol=None) -> dict:
                    "modo": modo},
         "arbol": arbol if arbol is not None else {"total": 1, "cuenta": {modo or "NO_DECLARADO": 1}},
     }
+
+
+def _medicion_emitida(borrado=5, medible=6, sinref=1, no_medibles=0, fallos_emit=0,
+                      tipo=2, implicito=3) -> dict:
+    """Una medicion con el juicio del emisor, para el banco de la tabla y de la fila."""
+    m = _medicion("Bundler")
+    m["emitido"] = {
+        "medible": medible, "tipo_asintactico": tipo, "implicito": implicito, "excedente": 0,
+        "val_emit": medible - borrado, "borrado": borrado,
+        "f_emit": borrado / medible, "g": implicito / medible,
+        "sinref": sinref, "sinref_pct": sinref / medible,
+        "no_medibles": no_medibles, "archivos_no_medibles": 0, "fallos_emit": fallos_emit,
+    }
+    return m
 
 
 def _ts() -> str | None:
@@ -108,6 +124,22 @@ class TablaTest(unittest.TestCase):
         celdas = {ln.count("|") for ln in lineas}
         self.assertEqual(len(celdas), 1, f"tabla desalineada: {sorted(celdas)}")
         self.assertEqual(lineas[0].count("|"), 13)  # 12 columnas declaradas
+
+    def test_las_columnas_del_emisor_solo_aparecen_si_se_midio(self):
+        """`--emitido` anade tres columnas; sin el, la tabla no insinua una medicion."""
+        sin = [ln for ln in f.tabla([f.fila("x", _medicion(), "0", "b")]).splitlines()
+               if ln.startswith("|")]
+        con = [ln for ln in f.tabla([f.fila("x", _medicion_emitida(), "0", "b")]).splitlines()
+               if ln.startswith("|")]
+        self.assertEqual(sin[0].count("|"), 13)
+        self.assertEqual(con[0].count("|"), 16, "E_borrado / f_emit / g")
+        self.assertEqual(len({ln.count("|") for ln in con}), 1, f"tabla desalineada: {con}")
+
+    def test_una_fila_sin_emitido_no_se_presenta_como_medida(self):
+        fila = f.fila("x", _medicion(), "0", "b")
+        self.assertFalse(fila["emitido"])
+        self.assertIsNone(fila["f_emit"], "no medido no es cero")
+        self.assertIsNone(fila["g"])
 
 
 class ClasificadorTest(unittest.TestCase):
@@ -222,6 +254,39 @@ process.stdout.write(JSON.stringify(salida));
         )
         self.assertEqual(out.returncode, 0, f"sin emit no hay falsador: {out.stderr[-300:]}")
         return json.loads(out.stdout)
+
+    def test_emitido_declara_lo_que_no_puede_juzgar(self):
+        """`import x = require()` no se emite como ESM: se excluye y se declara, no se adivina.
+
+        El arbol mezcla las tres salidas del emisor: la arista que sobrevive, la que
+        se borra solo por uso (sin `type`) y la que el extractor no puede juzgar.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            (raiz / "src").mkdir()
+            (raiz / "src" / "a.ts").write_text(
+                "export interface Solo { x: number }\nexport const V = 1;\n", encoding="utf-8")
+            (raiz / "src" / "lado.ts").write_text("export const L = 2;\n", encoding="utf-8")
+            (raiz / "src" / "t_valor.ts").write_text(
+                'import { V } from "./a";\nexport const g = () => V;\n', encoding="utf-8")
+            (raiz / "src" / "t_tipo.ts").write_text(
+                'import { Solo } from "./a";\nexport const h = (v: Solo) => v.x;\n', encoding="utf-8")
+            (raiz / "src" / "t_lado.ts").write_text(
+                'import "./lado";\nexport const k = 1;\n', encoding="utf-8")
+            (raiz / "src" / "t_cjs.cts").write_text(
+                'import x = require("./a");\nexport const y = x.V;\n', encoding="utf-8")
+            m = f._medir(raiz, self.ts, emitir=True)
+        em = m["emitido"]
+        self.assertEqual(m["total"], 4, "cuatro aristas relativas, una por fichero")
+        self.assertEqual(em["medible"], 3, "el .cts queda fuera del juicio y se declara")
+        self.assertEqual(em["no_medibles"], 1)
+        self.assertEqual(em["val_emit"], 2, "sobreviven el valor y el efecto secundario")
+        self.assertEqual(em["borrado"], 1, "t_tipo se borra sin llevar la palabra type")
+        self.assertAlmostEqual(em["f_emit"], 1 / 3, places=9)
+        self.assertEqual(em["sinref"], 0, "Solo se menciona en la anotacion: no es import muerto")
+        self.assertGreaterEqual(em["f_emit"], m["f"], "f es cota inferior, por construccion")
+        self.assertEqual(em["fallos_emit"], 0)
+        self.assertIsNone(m["config"]["verbatim"], "la raiz no declara verbatimModuleSyntax")
 
     def test_el_banco_del_instrumento_pasa(self):
         self.assertEqual(f.self_test(self.ts), 0)
