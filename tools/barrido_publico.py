@@ -121,13 +121,31 @@ def _resumen_scan(payload: dict) -> dict:
         "hallazgos": len(payload.get("hallazgos") or []),
         "ilegibles": payload.get("aristas_no_resueltas"),
         "digest": payload.get("digest_sujeto"),
-        "nota": "aristas {0} · cobertura {1} · {2} · {3}".format(
+        "nota": "aristas {0} · cobertura {1} · espejo {2} · {3} · {4}".format(
             payload.get("n_aristas"),
             payload.get("cobertura_resolucion"),
+            _espejo(payload),
             categorias or "sin categoria",
             payload.get("veredicto"),
         ),
     }
+
+
+def _espejo(payload: dict) -> str:
+    """Si el resolutor tenia encendido el espejo `.js` -> `.ts`.
+
+    Se publica porque explica la cobertura y porque `false` no distingue dos
+    estados muy distintos: «el sujeto no escribe especificadores `.js`» de «el
+    `moduleResolution` vive en un `tsconfig` base que el lector no sigue». El
+    primero es una propiedad del sujeto; el segundo, un `NO_MEDIDO` disfrazado de
+    dato. Medido el 2026-11-28: `withastro/astro` escribe el 79,8 % de sus
+    imports relativos con `.js` y la fila dice `espejo no`.
+    """
+    if payload.get("espejo_ts"):
+        return "on ({0})".format(payload.get("resolucion_modulos") or "?")
+    if payload.get("resolucion_modulos"):
+        return "off ({0})".format(payload["resolucion_modulos"])
+    return "NO_MEDIDO"
 
 
 def _categorias(hallazgos: list | None) -> str:

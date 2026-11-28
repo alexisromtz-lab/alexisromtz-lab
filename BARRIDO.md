@@ -19,15 +19,15 @@ python3 -B tools/barrido_publico.py          # clones into a temp dir, purges it
 
 | sujeto | commit | instrumento | rc | poblacion | hallazgos | tasa/1k | digest | nota |
 |---|---|---|---|---|---|---|---|---|
-| textualize/rich | `3a109cc` | `ceros-implicitos` 0.2.8 | 1 | 212 | 18 | 84.9 | — | podados `['.git']` |
-| Textualize/textual | `5e5b7ef` | `ceros-implicitos` 0.2.8 | 1 | 987 | 10 | 10.1 | — | podados `['.git']` |
-| encode/httpx | `e347fb5` | `ceros-implicitos` 0.2.8 | 1 | 60 | 1 | 16.7 | — | podados `['.git']` |
-| pallets/click | `08b803c` | `ceros-implicitos` 0.2.8 | 1 | 91 | 4 | 44.0 | — | podados `['.git']` |
-| tiangolo/fastapi | `05e6df7` | `ceros-implicitos` 0.2.8 | 0 | 1233 | 0 | 0.0 | — | podados `['.git']` |
-| trpc/trpc | `07180f3` | `platino-scan` 1.5.8 | 1 | 1437 | 19 | 13.2 | `sha256:bc95ce4ee160c6…` | aristas 3119 · cobertura 0.8868 · `ciclo 19` · `RIESGO_ESTRUCTURAL_ALTO` |
-| honojs/hono | `717dc17` | `platino-scan` 1.5.8 | 1 | 427 | 6 | 14.1 | `sha256:0e94e4c041ca6e…` | aristas 991 · cobertura 0.9822 · `ciclo 6` · `RIESGO_ESTRUCTURAL_ALTO` |
-| withastro/astro | `d5af08b` | `platino-scan` 1.5.8 | 1 | 3289 | 1 | 0.3 | `sha256:b50fe5fe8741e5…` | aristas 951 · cobertura 0.1929 · `ciclo 1` · `RIESGO_ESTRUCTURAL_ALTO` |
-| TanStack/query | `e7916a9` | `platino-scan` 1.5.8 | 1 | 2343 | 3 | 1.3 | `sha256:20f04263e4bc7b…` | aristas 2143 · cobertura 0.8161 · `ciclo 3` · `RIESGO_ESTRUCTURAL_ALTO` |
+| textualize/rich | 3a109cc | ceros-implicitos 0.2.8 | 1 | 212 | 18 | 84.9 | — | podados ['.git'] |
+| Textualize/textual | 5e5b7ef | ceros-implicitos 0.2.8 | 1 | 987 | 10 | 10.1 | — | podados ['.git'] |
+| encode/httpx | e347fb5 | ceros-implicitos 0.2.8 | 1 | 60 | 1 | 16.7 | — | podados ['.git'] |
+| pallets/click | 08b803c | ceros-implicitos 0.2.8 | 1 | 91 | 4 | 44.0 | — | podados ['.git'] |
+| tiangolo/fastapi | 05e6df7 | ceros-implicitos 0.2.8 | 0 | 1233 | 0 | 0.0 | — | podados ['.git'] |
+| trpc/trpc | 07180f3 | platino-scan 1.5.8 | 1 | 1437 | 19 | 13.2 | sha256:bc95ce4ee160c6… | aristas 3119 · cobertura 0.8868 · espejo NO_MEDIDO · ciclo 19 · RIESGO_ESTRUCTURAL_ALTO |
+| honojs/hono | 717dc17 | platino-scan 1.5.8 | 1 | 427 | 6 | 14.1 | sha256:0e94e4c041ca6e… | aristas 991 · cobertura 0.9822 · espejo NO_MEDIDO · ciclo 6 · RIESGO_ESTRUCTURAL_ALTO |
+| withastro/astro | d5af08b | platino-scan 1.5.8 | 1 | 3289 | 1 | 0.3 | sha256:b50fe5fe8741e5… | aristas 951 · cobertura 0.1929 · espejo NO_MEDIDO · ciclo 1 · RIESGO_ESTRUCTURAL_ALTO |
+| TanStack/query | e7916a9 | platino-scan 1.5.8 | 1 | 2343 | 3 | 1.3 | sha256:20f04263e4bc7b… | aristas 2143 · cobertura 0.8161 · espejo off (Bundler) · ciclo 3 · RIESGO_ESTRUCTURAL_ALTO |
 
 **9 rows · 9 measured · 8 with findings · 0 without JSON.** The table was produced twice, on two
 separate runs, and came back row-for-row identical — the pins in the tool are what make that true.
@@ -83,7 +83,7 @@ This is the whole reason `poblacion` is published next to `hallazgos`, and it is
 presentation of a measurement to publish a numerator alone: three instruments, nine subjects, and the
 first comparison a reader would make by hand is the wrong one.
 
-## One blind spot, published because it is mine
+## One blind spot, and it turned out to have a cause
 
 `withastro/astro` is the row that should not be read like the others. It resolves **19.29 %** of its
 edges — `3980` imports it cannot follow, against `951` it can — and still returns a verdict of
@@ -91,22 +91,63 @@ edges — `3980` imports it cannot follow, against `951` it can — and still re
 `packages/astro/e2e/fixtures/solid-circular/…`, a fixture, not product code), but a *verdict* computed
 over a fifth of the graph is a verdict that has not earned its adjective.
 
-What the reader does about it today is publish the number: `cobertura_resolucion` is in the row, and a
-consumer who reads it knows how much of the graph voted. What it does not do yet is condition the
-verdict on that number, and it should. That is a defect in the instrument's reading, found by using it
-on a subject big enough to break it — which is the only way this kind of defect is ever found. It is
-written here rather than fixed here because the fix belongs to the package's own lane, and a
-measurement that quietly repairs its subject stops measuring.
+The first version of this page called that a blind spot and stopped. It was not a blind spot: it was a
+defect on my side, and pointing the instrument at someone else's repository is what surfaced it.
 
-The same section has to report something the table makes visible only because the category is now in
-it: **all 29 TypeScript findings are `ciclo`**, so all four rows carry the identical verdict string.
-`veredicto_de()` in `platino-scan` returns `RIESGO_ESTRUCTURAL_ALTO` when any finding's category is
-`ciclo` or `capas`, and `ACOPLAMIENTO_ALTO_SIN_CICLOS` otherwise — it names the *nature* of what was
-measured, which is the right call, and it is deliberately not a severity. The consequence is that
-`1` cycle in a fixture over 19 % of a graph reads exactly like `19` cycles over 89 % of one, and the
-third of the three verdicts, `ACOPLAMIENTO_ALTO_SIN_CICLOS`, is **unexercised by this cohort**: nine
-subjects, and not one of them produced the case that branch exists for. A verdict value that no
-subject in the sample reaches is not evidence the branch works.
+`platino-scan` has a resolver mode, `espejo_ts`, that makes `./b.js` resolve against `b.ts` — the
+pattern every TypeScript project compiles with `moduleResolution: nodenext`. The reader turns it on by
+reading `moduleResolution` from the **root** `tsconfig.json`. Astro's root config does not declare it:
+
+```
+astro/tsconfig.json                 → "extends": "./configs/tsconfig.base.json"
+astro/configs/tsconfig.base.json:10 → "moduleResolution": "nodenext"
+```
+
+The reader detects `extends` (it reports `alias_extends: true` for `paths`) but does not follow it, so
+the mirror stayed off — `espejo_ts: false`, `resolucion_modulos: null` — and every `.js` specifier in
+astro's tree became an edge the resolver had no rule for. Measured on the same commit, independently of
+the instrument:
+
+| sujeto | imports relativos | con especificador `.js` | cobertura que reportó el instrumento |
+|---|---|---|---|
+| `withastro/astro` | 4996 | **3988 (79,8 %)** | 0.1929 |
+| `TanStack/query` | 2410 | 238 (9,9 %) | 0.8161 |
+| `trpc/trpc` | 2306 | 28 (1,2 %) | 0.8868 |
+| `honojs/hono` | 1062 | **0 (0,0 %)** | 0.9822 |
+
+The three subjects with 0–10 % `.js` specifiers are the three that resolve 82–98 % of their edges; the
+one with 79,8 % is the one that resolves 19 %. On astro's numbers alone, `3980` of `4931` edges
+unresolved is **80,7 %** against **79,8 %** of imports carrying a `.js` suffix — the two masses coincide
+to within nine tenths of a point, and the two counts are independently defined, so this is a
+correspondence and not an identity.
+
+So `cobertura_resolucion: 0.1929` is not a property of astro. It is a property of a reader that said
+`false` where it should have said `NO_MEDIDO`. The regenerated table contains its own control:
+`TanStack/query` prints `espejo off (Bundler)` — the reader *did* find a mode in its config, so
+`off` there is a measurement of the subject — while `trpc`, `hono` and `astro` print `espejo NO_MEDIDO`,
+because nothing was read. Before this column existed the four rows were indistinguishable.
+
+Three consequences, in order of how much they cost:
+
+1. **`espejo_ts: false` does not distinguish two different states**: *the subject writes no `.js`
+   specifiers* (hono — a fact about the subject) from *the mode lives in a config I did not read*
+   (astro — a fact about the reader). The first is a measurement; the second is a `NO_MEDIDO` wearing
+   the clothes of a measurement. The row now prints `espejo NO_MEDIDO` when no mode was read.
+2. **The coverage does not condition the verdict.** `1` cycle over a fifth of a graph and `19` over
+   nine tenths of one carry the same string.
+3. **The fix belongs to the package's lane, not to this page.** Following `extends` when reading
+   `moduleResolution` — the same way `paths` already admits it does not follow it — and publishing
+   `NO_MEDIDO` instead of `false` when nothing was read. Written here, not applied here: a measurement
+   that quietly repairs its subject stops measuring.
+
+There is a second thing the category column makes visible: **all 29 TypeScript findings are `ciclo`**,
+so all four rows carry the identical verdict. `veredicto_de()` returns `RIESGO_ESTRUCTURAL_ALTO` when a
+finding's category is `ciclo` or `capas`, and `ACOPLAMIENTO_ALTO_SIN_CICLOS` otherwise — it names the
+*nature* of what was measured, which is the right call and is deliberately not a severity. The
+consequence is that the third of its three verdicts, `ACOPLAMIENTO_ALTO_SIN_CICLOS`, is **unexercised
+by this cohort**: nine subjects and not one reached the case that branch exists for. A verdict value
+that no subject in the sample reaches is not evidence that the branch works.
+
 
 Astro's `tasa/1k` of **0.3** — the lowest non-zero in the table — is the same fact from the other
 side, and it comes with a warning that belongs with it: a cycle can only be found along an edge that

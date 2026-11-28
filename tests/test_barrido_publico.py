@@ -138,6 +138,22 @@ class LaTasaNormaliza(unittest.TestCase):
         self.assertIn("ciclo 1", fila["nota"])
         self.assertIn("RIESGO_ESTRUCTURAL_ALTO", fila["nota"])
 
+    def test_16_el_espejo_encendido_se_publica_con_su_modo(self):
+        payload = dict(SCAN, espejo_ts=True, resolucion_modulos="nodenext")
+        self.assertEqual(b._espejo(payload), "on (nodenext)")
+
+    def test_17_el_espejo_apagado_con_modo_leido_es_un_hecho_del_sujeto(self):
+        payload = dict(SCAN, espejo_ts=False, resolucion_modulos="bundler")
+        self.assertEqual(b._espejo(payload), "off (bundler)")
+
+    def test_18_sin_modo_leido_el_espejo_es_no_medido_y_no_un_false(self):
+        # `espejo_ts: false` sin `moduleResolution` no dice «no hizo falta»:
+        # dice que el lector no miro. Un NO_MEDIDO no se publica como cero.
+        payload = dict(SCAN, espejo_ts=False, resolucion_modulos=None)
+        self.assertEqual(b._espejo(payload), "NO_MEDIDO")
+        self.assertIn("espejo NO_MEDIDO", b.fila(SUJETO, "platino-scan",
+                                                 SUJETO["commit"], 1, payload)["nota"])
+
 
 if __name__ == "__main__":
     unittest.main()
