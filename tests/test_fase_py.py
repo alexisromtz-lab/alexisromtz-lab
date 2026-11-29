@@ -918,6 +918,180 @@ class Presupuesto(unittest.TestCase):
         self.assertIn("NO_MEDIDO", f._h_p6_13([self.filas[0], mudo]))
 
 
+class Escalera(unittest.TestCase):
+    """`H-P6-14`: tres peldaños de lector sobre un objetivo fijo.
+
+    El corte nacio como lema —`k(import + deferred) <= k(import)`— y la medida lo dejo
+    condicional: el peldaño ordena por la masa que ejecuta y acumula la de tipo. Lo que este
+    banco protege es que el instrumento no lo vuelva a dar por hecho, porque un instrumento
+    que suponga monotonia devuelve una cifra falsa sin fallar.
+    """
+
+    def setUp(self):
+        self.filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+
+    def test_1_el_veredicto_cae_parcial(self):
+        veredicto = f._h_p6_14(self.filas)
+        self.assertTrue(veredicto.startswith("H-P6-14 PARCIAL"), veredicto)
+        self.assertIn("C1 EN BANDA MUERTA", veredicto)
+        self.assertIn("C2 CONFIRMADA", veredicto)
+        # los tres ciegos del peldaño 1 se nombran: un veredicto sin poblacion no es medible
+        for ciego in ("textual", "httpx", "pydantic"):
+            self.assertIsNone(f._escalera(
+                next(m for m in self.filas if m["sujeto"] == ciego))[2], ciego)
+
+    def test_2_el_peldano_2_puede_costar_mas_que_el_1(self):
+        """La refutacion del lema, en la cohorte publicada y no en una sintetica."""
+        poetry = next(m for m in self.filas if m["sujeto"] == "poetry")
+        _, _, k1, k2, k3, _, _ = f._escalera(poetry)
+        self.assertGreater(k2, k1)
+        # el peldaño 3 si es monotono por construccion: ordena y acumula el mismo vector
+        self.assertLessEqual(k3, k1)
+        self.assertIn("El peldaño 2 no es gratis: en `poetry` pide 121 modulos frente a 111",
+                      f._h_p6_14(self.filas))
+
+    def test_3_objetivo_fijo_y_el_mismo_en_los_tres_peldanos(self):
+        """Los dos `k` de la casa no son el mismo objeto: el de H-P6-14 cubre `9/10` de Sigma."""
+        distintos = []
+        for m in self.filas:
+            fila = f._escalera(m)
+            sigma = sum(f._masa_espina(m, "type").values())
+            self.assertEqual(fila[1], sigma, m["sujeto"])
+            for k in fila[2:5]:
+                if k is None:
+                    continue
+                cubierto = sum(sorted(f._masa_espina(m, "type").values(),
+                                      reverse=True)[:k])
+                self.assertGreaterEqual(cubierto, -(-9 * sigma // 10), m["sujeto"])
+            # el presupuesto de H-P6-13 ordena por otro denominador: `k*` y `k_1` no son el
+            # mismo objeto, aunque en un sujeto concreto coincidan por coincidencia
+            k_estrella = f._fila_p6_13(m)[3]
+            distintos.append(k_estrella != fila[2])
+        self.assertGreaterEqual(distintos.count(True), 5, distintos)
+
+    def test_4_inaccesible_es_none_y_nunca_cero(self):
+        """Un cero de indice no es estado del objeto: el peldaño barato no llega, no llega a 0.
+
+        La masa que decide es la que el ranking ALCANZA, no la que pesa: un destino con una
+        sola arista de `import` cuenta entero. `import` es ciego cuando los destinos que
+        nombra no suman nueve decimos de `Sigma` — aqui 6 de 10.
+        """
+        ciego = _espina("ciego", {"a": 6, "b": 4}, {"a": 5}, {})
+        fila = f._escalera(ciego)
+        self.assertIsNone(fila[2])
+        self.assertIsNone(fila[3])
+        self.assertEqual(fila[4], 2)          # el resolutor si: los dos modulos
+        self.assertEqual(fila[5], 1)          # y el residuo es una direccion
+        # el mismo sujeto con `import` completo es accesible y no hay residuo
+        ve = f._escalera(_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}))
+        self.assertEqual((ve[2], ve[5]), (2, 0))
+
+    def test_5_el_residuo_se_cobra_en_direcciones_y_tiene_banda(self):
+        # cinco destinos que solo ve el resolutor sobre un nucleo de veinte: un cuarto
+        caro = _espina("caro", {**{f"t{i}": 2 for i in range(5)}, "a": 10},
+                       {"a": 10}, {}, nucleo=20)
+        self.assertEqual(f._escalera(caro)[5], 5)
+        veredicto = f._h_p6_14([caro, _espina("uno", {"a": 20}, {"a": 20}, {}, nucleo=100),
+                                _espina("dos", {"a": 20}, {"a": 20}, {}, nucleo=100)])
+        self.assertIn("C2 REFUTADA (falsador)", veredicto)
+        self.assertIn("`caro`, con 5 destinos en 20 modulos", veredicto)
+        # quince destinos que solo ve el resolutor sobre un nucleo de cien: entre un decimo
+        # y un quinto, la banda muerta de C2
+        dentro = _espina("medio", {**{f"t{i}": 1 for i in range(15)}, "a": 3},
+                         {"a": 3}, {}, nucleo=100)
+        self.assertIn("C2 EN BANDA MUERTA", f._h_p6_14(
+            [dentro, _espina("uno", {"a": 20}, {"a": 20}, {}, nucleo=100),
+             _espina("dos", {"a": 20}, {"a": 20}, {}, nucleo=100)]))
+
+    def test_6_la_escalera_no_lo_produce_el_sujeto_fuera_de_muestra(self):
+        cohorte = self.filas[:-1]
+        self.assertEqual([m["sujeto"] for m in cohorte][-1], "poetry")
+        self.assertTrue(f._h_p6_14(cohorte).startswith("H-P6-14 PARCIAL"))
+
+    def test_7_un_sujeto_sin_masa_ejecutable_sale_y_se_nombra(self):
+        mudo = _espina("mudo", {"a": 4}, {"b": 1}, {})
+        veredicto = f._h_p6_14(self.filas + [mudo])
+        self.assertIn("mudo (sin masa ejecutable)", veredicto)
+        self.assertTrue(veredicto.startswith("H-P6-14 PARCIAL"), veredicto)
+        self.assertIn("NO_MEDIDO", f._h_p6_14([self.filas[0], mudo]))
+
+    def test_8_el_lector_minimo_es_el_primer_peldano_que_llega(self):
+        """El orden de compra es el de la escalera, no el del numero de modulos.
+
+        Un peldaño mas alto exige un lector mas caro, asi que el minimo se busca peldaño a
+        peldaño. Ordenar por `k` elegiria el lector profundo cuando es el unico accesible y
+        lo venderia como si fuera el barato.
+        """
+        self.assertEqual(f._lector_minimo(("x", 10, 3, 5, 1, 0, 20)), 1)
+        self.assertEqual(f._lector_minimo(("x", 10, None, 5, 1, 0, 20)), 2)
+        self.assertEqual(f._lector_minimo(("x", 10, None, None, 1, 0, 20)), 3)
+        self.assertIsNone(f._lector_minimo(("x", 10, None, None, None, 0, 20)))
+        # el barato pide mas modulos que el profundo y aun asi es el que se compra
+        self.assertEqual(f._lector_minimo(("x", 10, 9, 12, 2, 0, 20)), 1)
+
+    def test_9_la_escalera_se_mide_con_un_comando_sobre_un_arbol_propio(self):
+        """El CTA del informe es una promesa: aqui se ejecuta sobre un arbol sintetico.
+
+        Sin este test, `--escalera` seria una vista declarada y no medida, y el comando que
+        se publica para que un cliente se autodiagnostique podria no existir.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = _arbol(Path(tmp), {
+                "p/__init__.py": "",
+                "p/a.py": "X = 1\n",
+                "p/b.py": "from .a import X\n",
+                "p/c.py": ("from typing import TYPE_CHECKING\n"
+                           "if TYPE_CHECKING:\n"
+                           "    from .a import X\n"
+                           "    from .b import X as Y\n"),
+            })
+            r = subprocess.run([sys.executable, "-B", str(HERRAMIENTA),
+                                "--sujeto", f"mio={raiz}", "--escalera"],
+                               capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("| sujeto | Sigma | import | import+deferred | anotaciones", r.stdout)
+        self.assertIn("| `mio` |", r.stdout)
+        # arbol de solo anotaciones: los dos peldaños sintacticos son ciegos y solo el
+        # resolutor llega. Es el caso que hace del peldaño 3 precio de entrada y no mejora.
+        self.assertIn("| inaccesible | inaccesible |", r.stdout)
+        self.assertIn("peldaño 3 de 3", r.stdout)
+        # un arbol no es una cohorte: el veredicto se publica con su motivo, no se omite
+        self.assertIn("H-P6-14 NO_MEDIDO", r.stdout)
+
+    def test_10_la_tabla_publicada_de_la_escalera_es_la_de_la_captura(self):
+        """La pagina no es una copia: cada celda se recalcula contra `medicion_espina.json`.
+
+        Es la misma compuerta que `TablaPublicada` aplica a la particion y al presupuesto. Un
+        numero que se publica y no se recalcula envejece donde nadie mira, y aqui el que
+        envejece es el que se le vende al cliente.
+        """
+        cab = ("| sujeto | `Σ` | rung 1 (`import`) | rung 2 (∪ deferred)"
+               " | rung 3 (annotations) | residue | core | rung needed |")
+        lineas = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8").splitlines()
+        i = lineas.index(cab)
+        publicadas = []
+        for lin in lineas[i + 2:]:
+            if not lin.startswith("|"):
+                break
+            publicadas.append([c.strip().strip("`") for c in lin.strip("|").split("|")])
+        self.assertEqual([p[0] for p in publicadas], [m["sujeto"] for m in self.filas])
+        for celda, m in zip(publicadas, self.filas):
+            sujeto, sigma, k1, k2, k3, residuo, nucleo = f._escalera(m)
+            self.assertEqual(int(celda[1]), sigma, sujeto)
+            self.assertEqual((int(celda[5]), int(celda[6])), (residuo, nucleo), sujeto)
+            self.assertEqual(int(celda[7]), f._lector_minimo(f._escalera(m)), sujeto)
+            for col, k in zip(celda[2:5], (k1, k2, k3)):
+                if k is None:
+                    self.assertEqual(col, "inaccesible", sujeto)
+                    continue
+                modulos, parte = col.split("(")
+                self.assertEqual(int(modulos), k, sujeto)
+                self.assertAlmostEqual(
+                    TablaPublicada._num(parte.rstrip(")")), k / nucleo, delta=6e-4,
+                    msg=sujeto)
+
+
 class Informe(unittest.TestCase):
     """El entregable se regenera de las capturas: si deriva de ellas, esto falla."""
 
@@ -949,6 +1123,15 @@ class Informe(unittest.TestCase):
                           texto, m["sujeto"])
             self.assertIn(f"| presupuesto para tres cuartos | {k} de {nucleo} modulos",
                           texto, m["sujeto"])
+            _, masa_escalera, k1, k2, k3, residuo, nucleo_escalera = f._escalera(m)
+            self.assertIn(f"| escalera a nueve decimos de {masa_escalera} aristas", texto,
+                          m["sujeto"])
+            self.assertIn(f"| residuo de anotacion | {residuo} destino(s) que solo ve el",
+                          texto, m["sujeto"])
+            for k_peldano in (k1, k2, k3):
+                if k_peldano is not None:
+                    self.assertIn(f"{k_peldano} (", texto, m["sujeto"])
+            self.assertIn(f"sobre {nucleo_escalera} modulos |", texto, m["sujeto"])
 
     def test_3_los_veredictos_del_informe_son_los_del_instrumento(self):
         texto = (RAIZ / "INFORME_FASE_PY.md").read_text(encoding="utf-8")
@@ -957,6 +1140,28 @@ class Informe(unittest.TestCase):
         self.assertIn(f"`H-P6-11` — {f._h_p6_11(espina)}", texto)
         self.assertIn(f"`H-P6-12` — {f._h_p6_12(espina)}", texto)
         self.assertIn(f"`H-P6-13` — {f._h_p6_13(espina)}", texto)
+        self.assertIn(f"`H-P6-14` — {f._h_p6_14(espina)}", texto)
+
+    def test_5_el_informe_declara_sus_coordenadas_y_sus_limites(self):
+        """Un limite que se cae del informe no protege a nadie: el conteo se verifica aqui."""
+        texto = (RAIZ / "INFORME_FASE_PY.md").read_text(encoding="utf-8")
+        self.assertIn("seis coordenadas", texto)
+        # el limite que impide leer el peldaño 2 como una mejora gratuita
+        self.assertIn("La escalera no es monotona por construccion", texto)
+        # y el que impide confundir los dos presupuestos que se llaman `k`
+        self.assertIn("Dos presupuestos se llaman `k` y no son el mismo objeto", texto)
+
+    def test_6_el_informe_publica_el_comando_y_la_frontera_de_alcance(self):
+        """El CTA es una cifra mas: si el comando desaparece del informe, deja de ser cierto.
+
+        Y la frontera se declara donde se lee: estas cifras son resolucion Python. Un
+        monorepo TypeScript resuelve por `exports`/`paths`/`node_modules`, y publicar esta
+        tabla como si lo describiera seria un punto ciego con forma de resultado.
+        """
+        texto = (RAIZ / "INFORME_FASE_PY.md").read_text(encoding="utf-8")
+        self.assertIn("--sujeto mio=RUTA --escalera", texto)
+        self.assertIn("El alcance es resolucion Python", texto)
+        self.assertIn("node_modules", texto)
 
     def test_4_sin_capturas_no_hay_informe(self):
         """Un fichero ausente es NO_MEDIDO, nunca un informe a medias."""

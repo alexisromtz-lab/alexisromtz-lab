@@ -1577,6 +1577,227 @@ def _h_p6_13(filas) -> str:
             + ". ".join(clausulas) + f".{cuerpo}{cola}")
 
 
+def _escalera(f):
+    """Coordenadas de la escalera de lectores (H-P6-14), o `(motivo,)` si el sujeto no
+    tiene espina medida.
+
+    Tres peldaños sobre un objetivo FIJO: `9/10` de la masa de tipo del nucleo, `Sigma`.
+    Fijarlo es lo que hace de esto una escalera; si el objetivo se recalcula por peldaño
+    —`3/4` de la masa ALCANZABLE, como el presupuesto de H-P6-13— el liston sube justo
+    cuando el lector mejora y la comparacion mide dos objetos distintos con el mismo nombre.
+
+    `k1` ordena por lo que corre al importar (`import`), `k2` por `import + deferred`, `k3`
+    por la masa de tipo misma —el lector que resuelve anotaciones—. `None` es INACCESIBLE:
+    el peldaño no ve masa bastante para el objetivo y ningun numero de modulos lo alcanza.
+    `residuo` son los destinos con masa de tipo que el peldaño 2 no ve: el precio del
+    resolutor en direcciones, no en aristas.
+    """
+    fila = _fila_p6_13(f)
+    if len(fila) == 1:
+        return fila
+    _, masa, _, _, nucleo = fila
+    tipo = _masa_espina(f, "type")
+    ejecutado = _masa_ejecutada(f)
+    return (f["sujeto"], masa,
+            _presupuesto(tipo, _masa_espina(f, "import"), 9, 10, masa),
+            _presupuesto(tipo, ejecutado, 9, 10, masa),
+            _presupuesto(tipo, tipo, 9, 10, masa),
+            len(set(tipo) - set(ejecutado)), nucleo)
+
+
+def _h_p6_14(filas) -> str:
+    """Veredicto de H-P6-14: hasta donde llega un lector sin resolucion de anotaciones,
+    medido por peldaños sobre un objetivo fijo.
+
+    Retirada previa, por algebra y no por medida, y correccion de esa misma algebra al medirla.
+    Se propuso sellar la monotonia `k(import + deferred) <= k(import)` como hipotesis. Con
+    objetivo fijo seria un teorema SI el ranking ordenara por la misma masa que se acumula: la
+    suma de los `k` mayores es monotona en el vector, y el peso del peldaño 2 domina coordenada
+    a coordenada al del 1. Pero el ranking ordena por la masa que EJECUTA y lo acumulado es la
+    masa de TIPO —dos vectores distintos, y dominar uno no ordena el otro—, asi que la monotonia
+    es condicional y no un lema. La medida lo demuestra donde la propuesta la daba por hecha: en
+    poetry el peldaño 2 pide mas modulos que el 1, porque los destinos que solo anade la fase
+    diferida entran con peso minimo y desplazan, dentro del bloque de empate, a un modulo-contrato
+    pesado. Plegar la fase diferida no es una mejora gratuita: se mide, y puede costar. Queda la
+    frontera que si es algebra: el peldaño es INACCESIBLE cuando lo que ve no llega al objetivo.
+
+    Y queda la trampa que motivo la retirada: el presupuesto de H-P6-13 cubre `3/4` de la masa
+    ALCANZABLE, de modo que alli el liston sube al subir el lector y `k*` puede crecer teniendo
+    mas masa a la vista. Dos cantidades distintas con el mismo nombre; esta escalera fija `9/10`
+    de `Sigma` para que los peldaños sean comparables.
+
+    C1 (suficiencia del peldaño 1): el lector que solo ve `import` alcanza `9/10` de `Sigma`
+        en al menos tres cuartos de los sujetos medidos. Falsador: mas de la mitad de los
+        sujetos INACCESIBLE — ahi plegar la fase diferida deja de ser una optimizacion y
+        pasa a ser requisito, y el lector barato no es un producto. Banda muerta: mas de un
+        cuarto y hasta la mitad.
+    C2 (residuo fino): el residuo de anotacion se paga en pocas direcciones: en cada sujeto
+        con residuo, `10*|R| <= nucleo`. Falsador `5*|R| > nucleo`: el resolutor compra mas
+        de un quinto de los ficheros del nucleo y su precio no es un instrumento sino una
+        campana. Banda muerta: `10*|R| > nucleo >= 5*|R|`.
+
+    C1 no implica C2: C1 mide hasta donde llega el lector barato; C2 mide cuanto anade el
+    caro, en direcciones. El denominador de C1 es `Sigma`, la masa TOTAL de tipo, y no la
+    alcanzable, para que ningun peldaño pueda abaratar su propio liston.
+    """
+    medidos, excluidos = [], []
+    for f in filas:
+        fila = _escalera(f)
+        if len(fila) == 1:
+            excluidos.append(fila[0])
+        else:
+            medidos.append(fila)
+    if len(medidos) < 3:
+        return ("H-P6-14 NO_MEDIDO: la escalera sobre menos de tres sujetos es una anecdota;"
+                " hacen falta al menos tres nucleos con espina, masa ejecutable y nucleo.")
+    ciegos = [m for m in medidos if m[2] is None]
+    fuente = {f.get("sujeto"): f for f in filas}
+    if 2 * len(ciegos) > len(medidos):
+        n = max(ciegos, key=lambda m: (m[1], m[0]))
+        tipo_n = _masa_espina(fuente[n[0]], "type")
+        visible = _masa_espina(fuente[n[0]], "import")
+        visto = sum(w for d, w in tipo_n.items() if d in visible)
+        c1 = (f"C1 REFUTADA (falsador): en {len(ciegos)} de {len(medidos)} sujetos el"
+              f" peldaño 1 es INACCESIBLE; el mayor, `{n[0]}`, con {visto} de {n[1]} aristas"
+              " de tipo a la vista")
+    elif 4 * len(ciegos) > len(medidos):
+        c1 = (f"C1 EN BANDA MUERTA: {len(ciegos)} de {len(medidos)} sujetos son INACCESIBLE"
+              f" en el peldaño 1 —{', '.join(m[0] for m in ciegos)}—: mas de un cuarto y"
+              " hasta la mitad")
+    else:
+        peor = max((m for m in medidos if m[2] is not None), key=lambda m: (m[2], m[0]))
+        c1 = ("C1 CONFIRMADA: el peldaño 1 alcanza nueve decimos de la masa de tipo en"
+              f" {len(medidos) - len(ciegos)} de {len(medidos)} sujetos; el mas caro,"
+              f" `{peor[0]}`, con {peor[2]} de {peor[6]} modulos")
+    con_residuo = [m for m in medidos if m[5] > 0]
+    if not con_residuo:
+        c2 = ("C2 NO_MEDIDO: ningun sujeto medido deja residuo de anotacion, asi que el"
+              " resolutor no tiene precio que cobrar")
+    else:
+        caros = [m for m in con_residuo if 5 * m[5] > m[6]]
+        banda = [m for m in con_residuo if 10 * m[5] > m[6] >= 5 * m[5]]
+        if caros:
+            n = max(caros, key=lambda m: (m[5] / m[6], m[0]))
+            c2 = (f"C2 REFUTADA (falsador): en {len(caros)} de {len(con_residuo)} sujetos"
+                  " con residuo el resolutor compra mas de un quinto del nucleo; el mayor,"
+                  f" `{n[0]}`, con {n[5]} destinos en {n[6]} modulos")
+        elif banda:
+            n = max(banda, key=lambda m: (m[5] / m[6], m[0]))
+            c2 = (f"C2 EN BANDA MUERTA: en `{n[0]}` el residuo toca {n[5]} destinos de"
+                  f" {n[6]} modulos, entre un decimo y un quinto del nucleo")
+        else:
+            peor = max(con_residuo, key=lambda m: (m[5], m[0]))
+            c2 = ("C2 CONFIRMADA: el residuo de anotacion no pasa de un decimo del nucleo en"
+                  f" {len(con_residuo)} sujetos; el mayor, `{peor[0]}`, con {peor[5]}"
+                  f" destinos en {peor[6]} modulos")
+    clausulas = [c1, c2]
+    estados = [c.split()[1].rstrip(":") for c in clausulas]
+    n_ok = estados.count("CONFIRMADA")
+    cola = f" Fuera de la medicion: {', '.join(excluidos)}." if excluidos else ""
+    costosos = [(m[0], m[2], m[3]) for m in medidos
+                if m[2] is not None and m[3] is not None and m[3] > m[2]]
+    extra = ""
+    if costosos:
+        n, k_uno, k_dos = max(costosos, key=lambda c: (c[2] - c[1], c[0]))
+        extra = (f" El peldaño 2 no es gratis: en `{n}` pide {k_dos} modulos frente a {k_uno}"
+                 " del peldaño 1, porque el ranking ordena por la masa que ejecuta y acumula"
+                 " la de tipo.")
+    anchos = [f"`{m[0]}` {m[4]}" for m in sorted(medidos, key=lambda m: (-m[4], m[0]))[:2]]
+    if n_ok == len(estados):
+        cabeza_v = "H-P6-14 CONFIRMADA"
+        cuerpo = (" Un lector sin resolucion de anotaciones alcanza el objetivo en casi todo"
+                  f" el censo y el residuo se paga en pocas direcciones: la escalera es una"
+                  f" decision de compra. El lector pleno pide {', '.join(anchos)} modulos.")
+    elif not n_ok:
+        cabeza_v = "H-P6-14 REFUTADA"
+        cuerpo = (" Ni el lector barato llega al objetivo en el censo ni el residuo es barato:"
+                  " el valor del instrumento esta en los dos peldaños caros, y ninguno de los"
+                  " dos se sustituye con un conteo de ficheros.")
+    else:
+        cabeza_v = "H-P6-14 PARCIAL"
+        cuerpo = (" Una de las dos mitades de la escalera esta resuelta y se publica sola:"
+                  " el peldaño que la sostiene y el que no se nombran en las clausulas.")
+    return (f"{cabeza_v} sobre {len(medidos)} nucleos con espina y masa ejecutable. "
+            + ". ".join(clausulas) + f".{extra}{cuerpo}{cola}")
+
+
+def _lector_minimo(fila):
+    """El peldaño mas barato que ALCANZA el objetivo, o `None` si ninguno lo hace.
+
+    Se ordena por peldaño y no por numero de modulos: subir de peldaño exige un lector mas
+    caro —resolver anotaciones no es una optimizacion de un `ast.Import`—, asi que el orden
+    de compra es el de la escalera. El peldaño 3 ordena y acumula el mismo vector, de modo
+    que solo es `None` si el sujeto no tiene masa de tipo, y entonces no se publica un
+    numero: un cero de indice no es estado del objeto.
+    """
+    for peldano, k in enumerate(fila[2:5], start=1):
+        if k is not None:
+            return peldano
+    return None
+
+
+def tabla_escalera(filas) -> str:
+    """La escalera de lectores por sujeto: que ve cada peldaño y cual es el minimo que llega.
+
+    `inaccesible` no es un cero: el peldaño no ve masa bastante para cubrir nueve decimos de
+    `Sigma` y ningun numero de modulos lo alcanza. `lector` nombra el primer peldaño que si
+    llega, que es lo que un cliente tiene que comprar.
+    """
+    cab = ("| sujeto | Sigma | import | import+deferred | anotaciones | residuo | nucleo"
+           " | lector |")
+    lineas = [cab, "|---" * 8 + "|"]
+
+    def celda(k, nucleo):
+        if k is None:
+            return "inaccesible"
+        return f"{k} ({_pct(k / nucleo, coma=True)})" if nucleo else str(k)
+
+    for f in filas:
+        fila = _escalera(f)
+        if len(fila) == 1:
+            lineas.append(f"| `{f.get('sujeto')}` | NO_MEDIDO: {fila[0]}"
+                          " | — | — | — | — | — | — |")
+            continue
+        sujeto, sigma, k1, k2, k3, residuo, nucleo = fila
+        minimo = _lector_minimo(fila)
+        lineas.append(
+            f"| `{sujeto}` | {sigma} | {celda(k1, nucleo)} | {celda(k2, nucleo)}"
+            f" | {celda(k3, nucleo)} | {residuo} | {nucleo}"
+            f" | {'—' if minimo is None else minimo} |")
+    return "\n".join(lineas)
+
+
+def _recomendacion(filas) -> str:
+    """Lectura comercial de la escalera: que lector hay que comprar en cada sujeto.
+
+    No inventa umbrales. Publica el primer peldaño accesible y, cuando no es el primero, el
+    hecho que lo obliga: el lector de `import` no ve el objetivo. La cohorte se resume con
+    `_h_p6_14`, que solo dicta veredicto con tres sujetos o mas.
+    """
+    lineas = []
+    for f in filas:
+        fila = _escalera(f)
+        if len(fila) == 1:
+            lineas.append(f"- `{f.get('sujeto')}`: NO_MEDIDO ({fila[0]}).")
+            continue
+        sujeto, _, k1, k2, k3, residuo, nucleo = fila
+        minimo = _lector_minimo(fila)
+        if minimo is None:
+            lineas.append(f"- `{sujeto}`: ningun peldaño alcanza el objetivo; sin cifra.")
+            continue
+        k = fila[1 + minimo]
+        obligado = ("el lector de `import` no ve el objetivo"
+                    if k1 is None else f"`import` pide {k1} modulos" if minimo > 1
+                    else "el lector barato alcanza")
+        lineas.append(
+            f"- `{sujeto}`: peldaño {minimo} de 3 pide {k} de {nucleo} modulos"
+            f" ({_pct(k / nucleo, coma=True)}); {obligado}."
+            + (f" Residuo de anotacion: {residuo} destino(s)." if residuo else ""))
+    lineas.append("")
+    lineas.append(_h_p6_14(filas))
+    return "\n".join(lineas)
+
+
 def _informe_texto(fuentes):
     """Compone el informe desde las capturas ya cargadas. Devuelve `(rc, texto)`.
 
@@ -1604,7 +1825,7 @@ def _informe_texto(fuentes):
     lineas = [
         "<!-- informe generado por `tools/fase_py.py --informe`; no se edita a mano: se"
         " regenera -->",
-        f"# Acoplamiento de tipos por sujeto — {len(espina)} arboles, cinco coordenadas",
+        f"# Acoplamiento de tipos por sujeto — {len(espina)} arboles, seis coordenadas",
         "",
         "Cada sujeto lleva las mismas coordenadas y la lista que las convierte en trabajo: `t`"
         " (cuota de tipo sobre las aristas), `sigma` (cuota nacida en el arbol de pruebas),"
@@ -1615,6 +1836,10 @@ def _informe_texto(fuentes):
         "La quinta coordenada es el precio: cuanta de esa masa de tipo vive en el grafo que"
         " se ejecuta y cuantos modulos del nucleo hay que blindar, ordenando por ese grafo,"
         " para cubrir tres cuartos de ella.",
+        "La sexta es la escalera: cuantos modulos pide cada lector —`import`, `import` mas"
+        " diferidas, y las anotaciones— para cubrir nueve decimos de esa misma masa, con el"
+        " residuo que solo ve un resolutor de anotaciones. La magnitud es barata de saber;"
+        " el domicilio de la masa y el lector que hace falta para hallarlo, no.",
         "",
         "Todo lo que sigue sale de tres capturas versionadas —cero red, cero AST, cero"
         f" arbol abierto— y de una sola gramatica: {gramatica}.",
@@ -1623,6 +1848,18 @@ def _informe_texto(fuentes):
     for nombre, d in fuentes:
         lineas.append(f"- `{nombre}` · medido_en `{d.get('medido_en')}` ·"
                       f" {len(d.get('filas') or [])} filas")
+    lineas.append("")
+    # El comando se publica junto a la tabla porque es la unica razon por la que la tabla
+    # sirve fuera: quien lee puede medir su propio arbol con el mismo instrumento. Y la
+    # frontera: estas cifras son resolucion Python; TypeScript resuelve por otra via.
+    lineas.append(
+        "Cualquier arbol se mide con el mismo instrumento y sin red:"
+        " `python3 tools/fase_py.py --sujeto mio=RUTA --escalera` publica los tres peldaños"
+        " y el lector minimo de ese arbol.")
+    lineas.append(
+        "El alcance es resolucion Python (`sys.path`, `__init__.py`, imports relativos): un"
+        " monorepo TypeScript resuelve por `exports`, `paths` y `node_modules`, asi que estas"
+        " cifras no lo describen y su auditoria pide el instrumento de resolucion de paquetes.")
     lineas.append("")
     medidos = 0
     for f in espina:
@@ -1675,6 +1912,21 @@ def _informe_texto(fuentes):
                            f"{k_estrella} de {nucleo} modulos"
                            f" ({_pct(k_estrella / nucleo, coma=True)})")
             lineas.append(f"| presupuesto para tres cuartos | {presupuesto} |")
+        escalera = _escalera(f)
+        if len(escalera) == 1:
+            lineas.append(f"| escalera de lectores | NO_MEDIDO: {escalera[0]} |")
+        else:
+            _, masa_esc, k1, k2, k3, residuo, nucleo_esc = escalera
+
+            def celda(k):
+                return ("inaccesible" if k is None
+                        else f"{k} ({_pct(k / nucleo_esc, coma=True)})")
+
+            lineas.append(f"| escalera a nueve decimos de {masa_esc} aristas"
+                          f" | `import` {celda(k1)} · `import+deferred` {celda(k2)}"
+                          f" · anotaciones {celda(k3)}, sobre {nucleo_esc} modulos |")
+            lineas.append(f"| residuo de anotacion | {residuo} destino(s) que solo ve el"
+                          " resolutor |")
         lineas.append("")
 
     lineas += [
@@ -1685,6 +1937,8 @@ def _informe_texto(fuentes):
         f"`H-P6-12` — {_h_p6_12(espina)}",
         "",
         f"`H-P6-13` — {_h_p6_13(espina)}",
+        "",
+        f"`H-P6-14` — {_h_p6_14(espina)}",
         "",
         "## Limites declarados",
         "",
@@ -1700,7 +1954,19 @@ def _informe_texto(fuentes):
         "- El presupuesto de H-P6-13 ordena por `import + deferred`, la lectura mas"
         " favorable al lector barato. Con `import` solo el universo alcanzable es un"
         " subconjunto y la masa dentro no puede crecer, pero el presupuesto en modulos es"
-        " funcion del orden y NO se deduce de este: se mide aparte o queda `NO_MEDIDO`.",
+        " funcion del orden y NO se deduce de este: lo mide H-P6-14 en el peldaño 1 y la"
+        " diferencia entre peldaños es lo que compra plegar la fase diferida.",
+        "- Dos presupuestos se llaman `k` y no son el mismo objeto: el de H-P6-13 cubre tres"
+        " cuartos de la masa ALCANZABLE por el lector de su sujeto, asi que su liston cambia"
+        " con el lector; el de H-P6-14 cubre nueve decimos de la masa TOTAL, el mismo objetivo"
+        " en los tres peldaños. Fijar el objetivo es lo que hace comparables los peldaños, no"
+        " lo que los ordena: la comparacion se publica medida. Un `k` sin su objetivo no es"
+        " una cifra.",
+        "- La escalera no es monotona por construccion: cada peldaño ordena por la masa que"
+        " EJECUTA y acumula la masa de TIPO, dos vectores distintos, asi que anadir destinos"
+        " al ranking puede retrasar la cobertura —se publica medido y el caso del censo se"
+        " nombra en el veredicto—. El mismo desajuste gobierna el peldaño 3: ordenar y"
+        " acumular el mismo vector es otra proyeccion, y esa es la que H-P6-8 midio en `t`.",
         "- Un sujeto cuya cobertura de resolucion baje de 0,9 o con ficheros ilegibles queda"
         " fuera de los veredictos y se nombra en ellos.",
         "",
@@ -2230,6 +2496,52 @@ def self_test() -> int:
         ok.append(("p613-sin-espina", _h_p6_13(
             rec + [fr("v", {}, {"a": 1})]).startswith("H-P6-13 CONFIRMADA")))
 
+        # H-P6-14: la escalera con objetivo FIJO. El lema —plegar la fase diferida no puede
+        # encarecer el prefijo, porque domina coordenada a coordenada— se vigila sobre filas
+        # donde los dos primeros peldaños no ven lo mismo, y la frontera INACCESIBLE se
+        # comprueba aparte: un peldaño que no ve la masa no se arregla con mas modulos.
+        def fr14(nombre, tipo, importa, difiere, v_prod=20):
+            return {"sujeto": nombre, "fich_prod": v_prod, "t_prod": 0.05,
+                    "cobertura": 1.0, "fallos_parse": [],
+                    "espina": {"type": dict(tipo), "import": dict(importa),
+                               "deferred": dict(difiere)}}
+
+        bajo = fr14("a", {"a": 10, "b": 10}, {"a": 8, "b": 8}, {"a": 2, "b": 2})
+        # El peldaño 2 NO es gratis: ordena por la masa que ejecuta y acumula la de tipo, y
+        # tres destinos diferidos de peso minimo empujan al modulo-contrato detras del
+        # empate. Dos modulos bastan al peldaño 1 y cinco al 2; sin este guardia el
+        # instrumento podria suponer una monotonia que el censo refuta en `poetry`.
+        empate = fr14("h", {"m": 10}, {"a": 5, "m": 1}, {"b": 1, "c": 1, "d": 1})
+        ok.append(("p614-lema-si-mismo-vector",
+                   _escalera(bajo)[2] == 2 and _escalera(bajo)[3] <= _escalera(bajo)[2]))
+        ok.append(("p614-peldano-2-puede-costar", _escalera(empate)[2] == 2
+                   and _escalera(empate)[3] == 5))
+        # El peldaño 1 ve solo `a` y no llega a nueve decimos; el 2, sumando la diferida,
+        # llega en dos modulos. Es la frontera declarada: INACCESIBLE no es cero.
+        ciego = fr14("c", {"a": 9, "b": 9}, {"a": 9}, {"b": 9})
+        ok.append(("p614-inaccesible", _escalera(ciego)[2] is None
+                   and _escalera(ciego)[3] == 2 and _escalera(ciego)[5] == 0))
+        ok.append(("p614-k3-nunca-ciego", all(
+            _escalera(r)[4] is not None for r in (bajo, ciego))))
+        ancho = fr14("d", {"a": 20, "b": 2}, {"a": 20, "b": 2}, {})
+        fino = fr14("e", {"a": 5, "b": 5}, {"a": 5, "b": 5}, {})
+        ok.append(("p614-c1-confirma",
+                   "C1 CONFIRMADA" in _h_p6_14([bajo, ancho, fino])))
+        # Uno de tres ciego: mas de un cuarto y hasta la mitad de la cohorte.
+        ok.append(("p614-c1-banda", "C1 EN BANDA MUERTA" in _h_p6_14([bajo, ciego, ancho])))
+        # Dos de tres ciegos: el lector barato deja de ser un producto.
+        ok.append(("p614-c1-falsador", "C1 REFUTADA (falsador)" in _h_p6_14(
+            [ciego, fr14("c2", {"a": 9, "b": 9}, {"a": 9}, {"b": 9}), ancho])))
+        # Cinco destinos que solo ve el resolutor, sobre un nucleo de veinte: un cuarto.
+        caro = fr14("f", {**{f"t{i}": 1 for i in range(5)}, "a": 95}, {"a": 100}, {})
+        ok.append(("p614-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_14([caro, bajo, ancho])))
+        uno = fr14("g", {"t0": 1, "a": 99}, {"a": 100}, {})
+        ok.append(("p614-c2-confirma", "C2 CONFIRMADA" in _h_p6_14([uno, bajo, ancho])))
+        ok.append(("p614-coste-en-el-veredicto", "El peldaño 2 no es gratis" in _h_p6_14(
+            [empate, ancho, fino])))
+        ok.append(("p614-cohorte-corta",
+                   _h_p6_14([bajo, ancho]).startswith("H-P6-14 NO_MEDIDO:")))
+
         # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
         # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
         def capa(filas, gram="3.14.8"):
@@ -2375,6 +2687,8 @@ def main() -> int:
                     help="parte el dominio en productivo y prueba (H-P6-8)")
     ap.add_argument("--proxy-sigma", action="store_true",
                     help="predice el peso sigma por recuento y acota t_prod (H-P6-9)")
+    ap.add_argument("--escalera", action="store_true",
+                    help="escalera de lectores por sujeto y lector minimo (H-P6-14)")
     ap.add_argument("--h-p6-10", default=None, metavar="CAPTURA",
                     help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
     ap.add_argument("--espina", default=None, metavar="CAPTURA",
@@ -2462,6 +2776,10 @@ def main() -> int:
         secciones += [tabla_destino(filas), _h_p6_6(filas), tabla_top(filas), _h_p6_7(filas)]
     if args.proxy_sigma:
         secciones += [tabla_proxy(filas), _h_p6_9(filas), cota_rescate(filas)[1]]
+    if args.escalera:
+        # Un solo `_medir` por arbol: la escalera es una vista de la misma corrida, no una
+        # segunda medida. El lector minimo se publica por sujeto porque es lo que se compra.
+        secciones += [tabla_escalera(filas), _recomendacion(filas)]
     if secciones:
         print("\n\n".join(secciones))
         return 0

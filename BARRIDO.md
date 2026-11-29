@@ -900,6 +900,89 @@ The export to `platino-scan` follows from the two clauses and is a pair, never a
   at all. `H-P6-12` measures the first, this section the second, and a reader that folds the two measures
   neither.
 
+### The ladder of readers, and which rung a tree needs (`H-P6-14`)
+
+The previous section priced the spine, not the reader. It leaves one question that decides the offer:
+given a tree, **which reader does it take to find the spine at all?** The cut sealed before this run
+fixes the objective first — nine tenths of `Σ`, the total type mass the core receives — and keeps it
+fixed across three rungs, because a bar that rises with the rung makes each rung a different question
+with the same name:
+
+- **rung 1 — `import`.** The graph a reader sees with `TYPE_CHECKING` folded to `False`: what CPython
+  imports on module load.
+- **rung 2 — `import ∪ deferred`.** Adds the imports inside function bodies, which run only when the
+  function is called. Still syntax: no annotation is resolved.
+- **rung 3 — annotations.** The type graph itself, `E_type`, which is what the spine actually is.
+
+`k_r` is the number of core modules each rung's ranking needs to carry `⌈9/10 · Σ⌉`. `None` is
+**INACCESIBLE** and it is not a large number: the rung cannot reach the objective at any count, because
+the destinations it names do not carry that mass. The residue counts the destinations that carry type
+mass and that no syntactic rung sees — the annotation resolver's invoice, in directions rather than
+edges. Percentages below are of the core module count, so they are comparable with the budget column of
+the previous section; two clauses, sealed before the cohort was read:
+
+- **`C1`, sufficiency of rung 1** — rung 1 reaches nine tenths of `Σ` in at least three quarters of the
+  measured subjects (`4·|ciegos| ≤ n`). Falsifier: more than half INACCESIBLE (`2·|ciegos| > n`) — there
+  folding the deferred phase stops being an optimisation and the cheap reader is not a product. Dead
+  band: more than a quarter and up to a half.
+- **`C2`, thin residue** — in every subject with a residue, `10·|R| ≤ nucleo`. Falsifier `5·|R| > nucleo`:
+  the resolver buys more than a fifth of the core's files and its price is not an instrument but a
+  campaign. Dead band `10·|R| > nucleo ≥ 5·|R|`.
+
+| sujeto | `Σ` | rung 1 (`import`) | rung 2 (∪ deferred) | rung 3 (annotations) | residue | core | rung needed |
+|---|---|---|---|---|---|---|---|
+| `rich` | 39 | 70 (48,3 %) | 41 (28,3 %) | 10 (6,9 %) | 0 | 145 | 1 |
+| `textual` | 150 | inaccesible | inaccesible | 50 (8,7 %) | 18 | 576 | 3 |
+| `httpx` | 7 | inaccesible | inaccesible | 5 (21,7 %) | 1 | 23 | 3 |
+| `fastapi` | 1 | 9 (1,6 %) | 9 (1,6 %) | 1 (0,2 %) | 0 | 557 | 1 |
+| `pydantic` | 78 | inaccesible | 45 (66,2 %) | 21 (30,9 %) | 3 | 68 | 2 |
+| `poetry` | 102 | 111 (57,5 %) | 121 (62,7 %) | 25 (13,0 %) | 0 | 193 | 1 |
+| `aiohttp` | 29 | 45 (50,6 %) | 45 (50,6 %) | 13 (14,6 %) | 0 | 89 | 1 |
+
+**`H-P6-14` is PARCIAL: `C2` confirmed, `C1` in its dead band.** The residue stays under a tenth of the
+core in each of the three trees that have one — 22 directions in total, the worst `textual` at 18 of 576
+modules, 3,1 % — so the annotation resolver is a thin layer over a mass that is otherwise visible. But
+rung 1 is INACCESIBLE in 3 of 7 trees (42,9 %): more than the quarter that would have confirmed it, not
+enough to reach the half that would have refuted it. `textual` shows why INACCESIBLE is a different
+object from *expensive*: its `import` graph reaches 132 of the 150 type edges — 88 % — and the clause
+asks for 90 %, so no count of modules closes the gap. The reader is not short of files; it is short of
+mass.
+
+That band is not a weak result, it is the answer to the question the section asked, and it splits the
+offer in two. In **4 of 7** trees the cheap `import` reader finds the spine and the deeper rungs are
+optimisations — cheaper in `rich` (70 → 41) and the only way through in `pydantic` (inaccesible → 45) —
+while in **3 of 7** no syntactic reader finds it at all and the annotation resolver is the entry price,
+not an upgrade. A vendor that sold one reader would be wrong about three trees in seven, and wrong in
+opposite directions.
+
+**The monotonicity lemma was refuted by the instrument, and the refutation is published as measurement.**
+The cut went in carrying a lemma that looked like algebra: since `D_import ⊆ D_import ∪ deferred`, every
+module's weight can only grow, so the union could not need more modules. It is a theorem only if a rung
+orders by one vector and accumulates the same one. Ours orders by the mass that **executes** and
+accumulates the mass of **type**. `poetry` is the counterexample: rung 1 needs 111 modules and rung 2
+needs 121. At the same cut of 111 modules the `import` prefix holds 98 type edges and the union prefix
+holds 88; the union swaps out ten destinations carrying 13 edges — 12 of them the single module
+`poetry.poetry` — and swaps in ten carrying 3. One module's demotion moves ten ranks. The lemma is
+retracted as announced truth, and the correction is printed inside the verdict with the tree that
+inverts it rather than in a footnote.
+
+Two other things this section must not let a reader conflate:
+
+- **Two budgets are called `k`.** `k*` (previous section) covers three quarters of the mass its own reader
+  can *reach*, so its bar moves with the reader. `k_r` here covers nine tenths of the *total*, the same
+  bar on every rung. Fixing the objective is what makes the rungs comparable; it is not what orders
+  them — the order is published, measured, and `poetry` is where it inverts.
+- **This is Python resolution.** `sys.path`, `__init__.py`, relative imports. A TypeScript monorepo
+  resolves through `exports`, `paths` and `node_modules`, and these numbers do not describe it; that
+  audit needs the package-resolution instrument. The boundary is stated because a result read outside
+  its universe is a point of blindness wearing the shape of a result.
+
+The measurement is available to the reader it is sold to, in one command and with no network: `python3
+tools/fase_py.py --sujeto mio=RUTA --escalera` partitions a local tree with the same grammar and prints
+the three rungs, the residue and the reader that tree needs. The decision rule the table supports is the
+one a buyer can act on: if rung 1 reaches, the cheap reader prices the spine; if it is INACCESIBLE, the
+annotation resolver is not an option to weigh, it is the first line of the work order.
+
 ### Declared limits, each with its reader
 
 Resolution coverage is read as the ratio it is — `1 −
