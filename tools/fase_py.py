@@ -36,6 +36,18 @@ resuelve a un fichero DEL arbol; los desnudos (`import os`) son externos y no
 entran. Una arista sin resolver se publica en `sin_resolver` y nunca se cuenta
 como cero.
 
+Un nombre que NO puede estar en el arbol se decide EN DISCO: si un prefijo intermedio
+—`poetry/core/`— no existe, el nombre pertenece a otra distribucion que comparte el
+espacio de nombres y la arista es externa, como `import os`; su masa se publica en
+`externos_por_prefijo`. Si el prefijo existe y la hoja no, es un fallo del indice y va
+a `sin_resolver`. Se pregunta al disco y no al indice a proposito: un fichero podado
+(`.venv`, `build`) existe, y absolverlo seria un cero que no lo es.
+
+Codominio de <E_type> (`rho_reserva`, H-P6-6). `V_runtime` es el destino de una arista
+que se ejecuta —de importacion o diferida, porque la diferida se ejecuta al llamar—, y
+`rho_reserva` es la fraccion de aristas de tipo cuyo destino queda FUERA de el. Decide
+si `t` mide superficie de tipos reservada o solo una convencion de importacion.
+
 Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
 `TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
 ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
@@ -63,6 +75,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 
 PODADOS = {
     ".git", "node_modules", "__pycache__", ".venv", "venv", "build", "dist",
@@ -172,16 +185,46 @@ def _destino(candidatos, modulos):
     return None
 
 
+def _existe(segs, bases) -> bool:
+    """El prefijo `segs`, como fichero o como directorio, en alguna raiz de codigo."""
+    return any(
+        (b.joinpath(*segs).with_suffix(".py")).is_file() or b.joinpath(*segs).is_dir()
+        for b in bases
+    )
+
+
+def _en_arbol(nombre: str, bases) -> bool:
+    """¿Puede este nombre vivir en el arbol? Se decide EN DISCO, no en el indice.
+
+    Un prefijo intermedio ausente cierra la pregunta: `poetry.core.constraints.version`
+    no puede existir si no hay `poetry/core/`. Es OTRA distribucion que comparte el
+    espacio de nombres, no un fallo del indice; contarla como fallo hunde la cobertura
+    de un sujeto entero y fabrica un NO_MEDIDO donde habia una medicion.
+
+    Se pregunta al disco y no al indice a proposito: un fichero que el indice poda
+    (`.venv`, `build`) SI existe, y absolverlo seria un cero que no lo es. Solo el
+    nombre completo y sus prefijos cuentan; la hoja ausente de un prefijo vivo se queda
+    en `sin_resolver`, que es donde el lector mira cuando el indice pierde algo.
+    """
+    segs = nombre.split(".")
+    return all(_existe(segs[:i], bases) for i in range(1, len(segs)))
+
+
 class Lector(ast.NodeVisitor):
-    def __init__(self, modulo: str, es_paquete: bool, modulos, topes):
+    def __init__(self, modulo: str, es_paquete: bool, modulos, topes, bases=None):
         self.modulo = modulo
         self.es_paquete = es_paquete
         self.modulos = modulos
         self.topes = topes
+        self.bases = bases if bases is not None else [pathlib.Path(".")]
         self.profundidad = 0
         self.guarda = 0
+        self.externos = 0
         self.cuenta = {c: 0 for c in CLASES}
         self.aristas: dict[str, set[str]] = {c: set() for c in CLASES}
+        # Ocurrencias por destino: el codominio de E_type es el objeto de H-P6-6, y
+        # `aristas` lo deduplica. Mismo denominador que la columna `type` publicada.
+        self.destinos: dict[str, dict[str, int]] = {c: {} for c in CLASES}
         self.sin_resolver: list[str] = []
         self.indecisas = 0
         self.p563 = False
@@ -236,9 +279,14 @@ class Lector(ast.NodeVisitor):
             )
         else:
             cands.extend(".".join(base + [a.name]) for a in node.names if a.name != "*")
+            # `from . import X` donde X es un ATRIBUTO y no un submodulo: lo que se
+            # importa es el paquete. Sin este candidato la arista desaparece del grafo
+            # y el denominador de todas las cuotas se encoge sin decirlo.
+            if base:
+                cands.insert(0, ".".join(base))
         if not cands:
             return
-        self._registrar(cands, node.module)
+        self._registrar(cands, node.module or cands[0], cands[0])
 
     def visit_Import(self, node):
         for alias in node.names:
@@ -246,17 +294,21 @@ class Lector(ast.NodeVisitor):
             cands = [".".join(partes[: i + 1]) for i in range(len(partes))]
             if not cands:
                 continue
-            self._registrar(cands, alias.name)
+            self._registrar(cands, alias.name, alias.name)
 
-    def _registrar(self, cands, nombre):
+    def _registrar(self, cands, nombre, modulo):
         destino = _destino(cands, self.modulos)
         if destino is None:
-            if cands[0].split(".")[0] in self.topes:
-                self.sin_resolver.append(nombre)
+            if modulo.split(".")[0] in self.topes:
+                if _en_arbol(modulo, self.bases):
+                    self.sin_resolver.append(nombre)
+                else:
+                    self.externos += 1
             return
         clase = "type" if self.guarda else ("deferred" if self.profundidad else "import")
         self.cuenta[clase] += 1
         self.aristas[clase].add(destino)
+        self.destinos[clase][destino] = self.destinos[clase].get(destino, 0) + 1
 
 
 def _scc(ady: dict[str, set[str]]):
@@ -311,9 +363,13 @@ def _scc(ady: dict[str, set[str]]):
 def _medir(raiz: pathlib.Path) -> dict:
     modulos, colisiones = _indice(raiz)
     topes = {n.split(".")[0] for n in modulos}
+    bases = [raiz / "src"] if (raiz / "src").is_dir() else []
+    bases.append(raiz)
     cuenta = {c: 0 for c in CLASES}
     aristas = {c: set() for c in CLASES}
+    destinos: dict[str, dict[str, int]] = {c: {} for c in CLASES}
     sin_resolver: list[str] = []
+    externos = 0
     indecisas = 0
     p563 = 0
     fallos: list[str] = []
@@ -324,14 +380,17 @@ def _medir(raiz: pathlib.Path) -> dict:
         except SyntaxError as exc:
             fallos.append(f"{nombre}: {exc.msg}")
             continue
-        lector = Lector(nombre, ruta.name == "__init__.py", modulos, topes)
+        lector = Lector(nombre, ruta.name == "__init__.py", modulos, topes, bases)
         lector.visit(arbol)
         for c in CLASES:
             cuenta[c] += lector.cuenta[c]
+            for d, n in lector.destinos[c].items():
+                destinos[c][d] = destinos[c].get(d, 0) + n
             for d in lector.aristas[c]:
                 if d != nombre:
                     aristas[c].add((nombre, d))
         sin_resolver.extend(lector.sin_resolver)
+        externos += lector.externos
         indecisas += lector.indecisas
         p563 += 1 if lector.p563 else 0
 
@@ -348,6 +407,11 @@ def _medir(raiz: pathlib.Path) -> dict:
 
     c_todas = _scc(ady_todas)
     c_import = _scc(ady_import)
+    # H-P6-6: el codominio de E_type. `V_runtime` es el destino de una arista que SI
+    # se ejecuta al importar o al llamar — la diferida cuenta: se ejecuta, solo que
+    # despues. Un destino fuera de el no existe para ejecutar nada.
+    runtime = set(destinos["import"]) | set(destinos["deferred"])
+    reservados = {d: n for d, n in destinos["type"].items() if d not in runtime}
     return {
         "ficheros": len(modulos),
         "aristas": total,
@@ -357,11 +421,17 @@ def _medir(raiz: pathlib.Path) -> dict:
         "d": round(cuenta["deferred"] / total, 4) if total else None,
         "t": round(cuenta["type"] / total, 4) if total else None,
         "sobreconteo": round((cuenta["deferred"] + cuenta["type"]) / total, 4) if total else None,
+        "t_destinos": len(destinos["type"]),
+        "t_only": len(reservados),
+        "rho_reserva": (
+            round(sum(reservados.values()) / cuenta["type"], 4) if cuenta["type"] else None
+        ),
         "ciclos_todas": len(c_todas),
         "modulos_todas": sum(len(c) for c in c_todas),
         "ciclos_import": len(c_import),
         "modulos_import": sum(len(c) for c in c_import),
         "sin_resolver": len(sin_resolver),
+        "externos_prefix": externos,
         "cobertura": round(total / (total + len(sin_resolver)), 4) if total + len(sin_resolver) else None,
         "colisiones": colisiones,
         "guardas_indecisas": indecisas,
@@ -379,18 +449,17 @@ def _pct(x):
 
 
 def tabla(filas) -> str:
-    cab = (
-        "| sujeto | commit | aristas | import | deferred | type | d | t | cobertura"
-        " | ciclos | modulos | sin_resolver |"
-    )
-    sep = "|---" * 12 + "|"
+    # `cobertura` NO se imprime: sale de `sin_resolver` y `aristas`, que ya estan en la
+    # fila, y una cifra derivada que se copia deriva (midio 0,798 despues de medir 1,000).
+    # Vive en el JSON y en la compuerta de `_h_p6_5`/`_h_p6_6`, donde decide algo.
+    cab = "| sujeto | commit | aristas | import | deferred | type | d | t | ciclos | modulos | sin_resolver |"
+    sep = "|---" * 11 + "|"
     lineas = [cab, sep]
     for f in filas:
-        cob = "—" if f["cobertura"] is None else f"{f['cobertura']:.3f}"
         lineas.append(
             f"| `{f['sujeto']}` | {f['commit']} | {f['aristas']} | {f['import']}"
             f" | {f['deferred']} | {f['type']} | {_pct(f['d'])} | {_pct(f['t'])}"
-            f" | {cob} | {f['ciclos_todas']}->{f['ciclos_import']}"
+            f" | {f['ciclos_todas']}->{f['ciclos_import']}"
             f" | {f['modulos_todas']}->{f['modulos_import']} | {f['sin_resolver']} |"
         )
     return "\n".join(lineas)
@@ -439,6 +508,60 @@ def _h_p6_5(filas) -> str:
     return (
         f"H-P6-5 REFUTADA: {detalle}. La refutacion nombra el sujeto y la clausula;"
         " una banda que se mueve es dato, no ruido." + cola
+    )
+
+
+def tabla_destino(filas) -> str:
+    """El codominio de E_type: a donde apunta lo que solo existe para el checador."""
+    cab = "| sujeto | type | destinos | t_only | rho_reserva |"
+    sep = "|---" * 5 + "|"
+    lineas = [cab, sep]
+    for f in filas:
+        rho = "—" if f.get("rho_reserva") is None else f"{f['rho_reserva'] * 100:.1f} %"
+        lineas.append(
+            f"| `{f['sujeto']}` | {f['type']} | {f['t_destinos']} | {f['t_only']} | {rho} |"
+        )
+    return "\n".join(lineas)
+
+
+def _h_p6_6(filas) -> str:
+    """Veredicto de H-P6-6: `t` mide superficie de tipos RESERVADA, o solo estilo.
+
+    Pre-registro: rho_reserva(poetry) >= 0,80 con cota_error +/-0,15 — la banda de
+    aceptacion es [0,65; 0,95] — y el falsador dispara por debajo de 0,50. La banda
+    muerta [0,50, 0,65) NO se redondea hacia arriba: es prediccion fallada sin
+    falsador, y se publica con ese nombre.
+    """
+    poe = next((f for f in filas if f["sujeto"] == "poetry"), None)
+    if poe is None or poe.get("rho_reserva") is None:
+        return "H-P6-6 NO_MEDIDO: el sujeto `poetry` no esta en la cohorte o no tiene aristas de tipo."
+    rho = poe["rho_reserva"]
+    cifra = f"rho_reserva(poetry)={rho:.4f} sobre {poe['type']} aristas de tipo resueltas"
+    if poe["cobertura"] is None or poe["cobertura"] < 0.9 or poe.get("fallos_parse"):
+        return (
+            f"H-P6-6 NO_MEDIDO EN COBERTURA ({poe['cobertura']}): {cifra}, medido sobre el"
+            " subgrafo resuelto. No se emite veredicto sobre un universo incompleto:"
+            " subir la cobertura es el acto, no bajar el umbral."
+        )
+    if rho < 0.50:
+        return (
+            f"H-P6-6 REFUTADA (falsador disparado): {cifra}. La reserva de tipos no"
+            " explica `t`; el mecanismo hay que buscarlo en el estilo de reexportacion"
+            " (`__all__`, modulos fachada) o en el tamano del nucleo tipado."
+        )
+    if rho < 0.65:
+        return (
+            f"H-P6-6 REFUTADA POR COTA: {cifra}, fuera de [0,65; 0,95]. La direccion es"
+            " la predicha pero la magnitud no: se conserva como tendencia, no como ley."
+        )
+    if rho <= 0.95:
+        return (
+            f"H-P6-6 CONFIRMADA dentro de la cota: {cifra}. `t` mide superficie de tipos"
+            " reservada: los destinos de E_type no reciben ninguna arista que se ejecute."
+        )
+    return (
+        f"H-P6-6 CONFIRMADA mas alla de la cota: {cifra}. La prediccion se quedo corta;"
+        " el codominio entero de E_type es reservado."
     )
 
 
@@ -565,6 +688,64 @@ def self_test() -> int:
         lec.visit(ast.parse((corriente / "c.py").read_bytes()))
         ok.append(("if-corriente-no-es-guarda", lec.indecisas == 0 and lec.cuenta["import"] == 1))
 
+        # H-P6-6: reservado es el destino que NO recibe ninguna arista que se ejecute.
+        # La diferida cuenta como runtime: se ejecuta, solo que al llamar.
+        dest = raiz / "dest"
+        dest.mkdir()
+        (dest / "__init__.py").write_text("")
+        (dest / "solo_tipos.py").write_text("Alias = int\n")
+        (dest / "mixto.py").write_text("Valor = 1\n")
+        (dest / "difiere.py").write_text("Tardio = 2\n")
+        (dest / "usa.py").write_text(
+            "from .mixto import Valor\n"
+            "if TYPE_CHECKING:\n"
+            "    from .solo_tipos import Alias\n"
+            "    from .mixto import Valor as V\n"
+            "    from .difiere import Tardio\n"
+            "def f():\n"
+            "    from .difiere import Tardio\n"
+            "    return Tardio\n"
+        )
+        (dest / "atributo.py").write_text("from . import NADA\n")
+        mods, _ = _indice(raiz)
+        lec = Lector("dest.atributo", False, mods, {"dest"}, [raiz])
+        lec.visit(ast.parse((dest / "atributo.py").read_bytes()))
+        ok.append(("from-import-atributo-es-paquete",
+                   lec.cuenta["import"] == 1 and lec.sin_resolver == []))
+        m = _medir(dest)
+        ok.append(("rho-reserva", m["type"] == 3 and m["t_only"] == 1 and m["rho_reserva"] == 0.3333))
+        ok.append(("rho-vacio", _medir(vacio)["rho_reserva"] is None))
+
+        # Direccion peligrosa: un prefijo ausente es OTRA distribucion (externo); una
+        # hoja ausente bajo un prefijo vivo es un fallo del indice y se publica. La
+        # segunda se pregunta al DISCO: un fichero podado existe, y absolverlo seria
+        # un cero que no lo es.
+        ext = raiz / "ext"
+        (ext / "sub").mkdir(parents=True)
+        (ext / "build").mkdir()
+        (ext / "__init__.py").write_text("")
+        (ext / "sub" / "__init__.py").write_text("")
+        (ext / "build" / "x.py").write_text("Y = 1\n")
+        (ext / "usa.py").write_text(
+            "from ext.ausente.sub import Z\n"
+            "from ext.sub.nada import Z\n"
+            "from ext.build.x import Y\n"
+        )
+        mods, _ = _indice(raiz)
+        lec = Lector("ext.usa", False, mods, {"ext"}, [raiz])
+        lec.visit(ast.parse((ext / "usa.py").read_bytes()))
+        ok.append(("prefijo-ausente-es-externo", lec.externos == 1))
+        ok.append(("hoja-ausente-se-publica",
+                   lec.sin_resolver == ["ext.sub.nada", "ext.build.x"]))
+        p = {"sujeto": "poetry", "cobertura": 1.0, "type": 100, "fallos_parse": [],
+             "rho_reserva": 0.9}
+        ok.append(("hp66-confirma", _h_p6_6([p]).startswith("H-P6-6 CONFIRMADA dentro")))
+        ok.append(("hp66-falsador", "REFUTADA (falsador" in _h_p6_6([{**p, "rho_reserva": 0.4}])))
+        ok.append(("hp66-banda-muerta", "REFUTADA POR COTA" in _h_p6_6([{**p, "rho_reserva": 0.55}])))
+        ok.append(("hp66-cobertura", _h_p6_6([{**p, "cobertura": 0.79}]).startswith(
+            "H-P6-6 NO_MEDIDO EN COBERTURA")))
+        ok.append(("hp66-sin-sujeto", _h_p6_6([{**p, "sujeto": "rich"}]).startswith("H-P6-6 NO_MEDIDO:")))
+
         # El universo lo recorta el parser: un fichero ilegible se publica, no se calla.
         (corriente / "roto.py").write_text("def f(:\n")
         m = _medir(corriente)
@@ -610,6 +791,10 @@ def main() -> int:
     ap.add_argument("--cache", default=None, help="directorio de clones")
     ap.add_argument("--ref", default=None, help="rama o tag a clonar")
     ap.add_argument("--self-test", action="store_true", help="banco de los falsadores")
+    ap.add_argument("--captura", default=None, metavar="RUTA",
+                    help="escribe la corrida con fecha y comando: la capa que lee el siguiente")
+    ap.add_argument("--por-destino", action="store_true",
+                    help="publica el codominio de E_type (H-P6-6) en vez de la tabla")
     args = ap.parse_args()
 
     if args.self_test:
@@ -649,14 +834,35 @@ def main() -> int:
 
     gramatica = "%d.%d.%d" % sys.version_info[:3]
     ilegibles = sum(len(f["fallos_parse"]) for f in filas)
+    if args.captura:
+        pathlib.Path(args.captura).write_text(
+            json.dumps(
+                {
+                    "medido_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "comando": " ".join(["python" + gramatica.rsplit(".", 1)[0]] + sys.argv),
+                    "gramatica": gramatica,
+                    "filas": filas,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
     if args.json:
         print(json.dumps({"gramatica": gramatica, "filas": filas}, ensure_ascii=False, indent=2))
         return 0
     print(f"<!-- universo: .py sin .git/node_modules/venv/build · arista = import que resuelve al arbol"
           f" · guarda evaluada con TYPE_CHECKING == False · gramatica={gramatica}"
+          f" · externos_por_prefijo={sum(x['externos_prefix'] for x in filas)}"
           f" · ilegibles={ilegibles} -->")
     print(tabla(filas))
     print()
+    if args.por_destino:
+        print(tabla_destino(filas))
+        print()
+        print(_h_p6_6(filas))
+        return 0
     print(_h_p6_5(filas))
     return 0
 

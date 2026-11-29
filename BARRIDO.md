@@ -431,45 +431,98 @@ cycles. The partition is disjoint and decided syntactically:
 
 > `E = E_import` ⊔ `E_deferred` ⊔ `E_type`
 
-| sujeto | commit | aristas | import | deferred | type | d | t | cobertura | ciclos | modulos | sin_resolver |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `rich` | 3a109cc | 774 | 690 | 45 | 39 | 5,8 % | 5,0 % | 0,994 | 2->1 | 54->34 | 5 |
-| `textual` | 5e5b7ef | 3 190 | 2 968 | 72 | 150 | 2,3 % | 4,7 % | 1,000 | 1->1 | 141->69 | 0 |
-| `httpx` | e347fb5 | 124 | 115 | 2 | 7 | 1,6 % | 5,7 % | 1,000 | 2->0 | 17->0 | 0 |
-| `fastapi` | 05e6df7 | 1 910 | 1 843 | 66 | 1 | 3,5 % | 0,1 % | 1,000 | 2->1 | 14->9 | 1 |
-| `pydantic` | 6449f80 | 6 889 | 6 678 | 134 | 77 | 1,9 % | 1,1 % | 0,971 | 2->0 | 38->0 | 206 |
-| `poetry` | 3cc663a | 1 501 | 992 | 106 | 403 | 7,1 % | 26,9 % | 0,798 | 4->0 | 67->0 | 380 |
+| sujeto | commit | aristas | import | deferred | type | d | t | ciclos | modulos | sin_resolver |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `rich` | 3a109cc | 779 | 695 | 45 | 39 | 5,8 % | 5,0 % | 2->1 | 54->34 | 0 |
+| `textual` | 5e5b7ef | 3 190 | 2 968 | 72 | 150 | 2,3 % | 4,7 % | 1->1 | 141->69 | 0 |
+| `httpx` | e347fb5 | 124 | 115 | 2 | 7 | 1,6 % | 5,7 % | 2->0 | 17->0 | 0 |
+| `fastapi` | 05e6df7 | 1 910 | 1 843 | 66 | 1 | 3,5 % | 0,1 % | 2->1 | 14->9 | 1 |
+| `pydantic` | 6449f80 | 7 093 | 6 876 | 137 | 80 | 1,9 % | 1,1 % | 2->0 | 41->0 | 2 |
+| `poetry` | 3cc663a | 1 501 | 992 | 106 | 403 | 7,1 % | 26,9 % | 4->0 | 67->0 | 0 |
 
-`ciclos` and `modulos` are published as pairs — *with every edge → with import-time edges only* —
-and never as a subtraction: nine components holding 264 modules become three holding 112 once
-deferred and type edges are removed. `textual` is the sharpest case, 141 → 69: half the modules in
-its naive cycles are there because an edge does not run when the module is imported.
+`ciclos` and `modulos` are published as pairs — *with every edge → with import-time edges only* — and
+never as a subtraction: thirteen components holding 334 modules become three holding 112 once deferred
+and type edges are removed. `textual` is the sharpest case, 141 → 69: half the modules in its naive
+cycles are there because an edge does not run when the module is imported.
 
 The prediction registered before the run was that both classes be non-empty and that `d ∈ [0,02;
 0,30]` and `t ∈ [0,02; 0,35]` in every subject. **H-P6-5 is REFUTADA on the `t` clause and holds on
-`d`**: deferral stays between 1,6 % and 7,1 % in all five measurable subjects, but the type-guard
-share runs from 0,1 % (`fastapi`) to 5,7 % (`httpx`). Same shape as `f`, same reason — *the partition
-is invariant, the share is not.* `fastapi` guards almost nothing in-tree: across its four
-`TYPE_CHECKING` files, the only import that resolves inside the tree is `fastapi/utils.py:22 →
-.routing`, and that one edge is the whole `t`.
+`d`**: deferral stays between 1,6 % and 7,1 % in all six measurable subjects, but the type-guard share
+runs from one edge in `fastapi` (0,1 %) through 1,1 % in `pydantic` to 26,9 % in `poetry` — a factor
+of 512 on one partition. Same shape as `f`, same reason — *the partition is invariant, the share is
+not.* `fastapi` guards almost nothing in-tree: across its four `TYPE_CHECKING` files, the only import
+that resolves inside the tree is `fastapi/utils.py:22 → .routing`, and that one edge is the whole `t`.
 
-Declared limits, each with its reader. Coverage is published per subject and anything below 0,9 is
-out of the verdict — `poetry` is `NO_MEDIDO` at 0,798, not a zero: its `src/poetry/` is a PEP 420
-namespace package with no `__init__.py`, and `poetry.core.*` is a *different distribution* sharing
-the namespace, so an in-tree index cannot tell the two apart. The parser's grammar is part of the
-universe — with CPython 3.9 these six trees silently lose six files of `pydantic`, among them
-`_internal/_generics.py` (45 edges), and one of `poetry` (5 edges); the table above is 3.14.8 with
-zero unreadable files, and the count of unreadable files is printed next to the run. A guard that
-cannot be folded (`if TYPE_CHECKING or x:`) is counted as an import — the direction that hides no
-cycle — and published as `guardas_indecisas`, which counts type guards and not every `if` in the
-subject.
+### The codomain of `E_type`: what a type edge points at
+
+`t` says how often a file hides an import behind `TYPE_CHECKING`; it says nothing about what that
+import buys. If the modules only type edges reach were modules nothing executes, `t` would measure
+reserved architecture, and a scanner could drop `TYPE_CHECKING` cycles by discarding their targets.
+The test is one set difference over the same denominator as the `type` column:
+
+> `T_only = { v : deg⁻(v) = 0 over E_import ∪ E_deferred }`
+> `rho_reserva = |{ (u,v) ∈ E_type : v ∈ T_only }| / |E_type|`
+
+A deferred edge counts as execution — it runs, on call — so only a destination with no executing edge
+at all is reserved.
+
+| sujeto | type | destinos | t_only | rho_reserva |
+|---|---|---|---|---|
+| `rich` | 39 | 13 | 0 | 0,0 % |
+| `textual` | 150 | 65 | 17 | 11,3 % |
+| `httpx` | 7 | 5 | 0 | 0,0 % |
+| `fastapi` | 1 | 1 | 0 | 0,0 % |
+| `pydantic` | 80 | 30 | 2 | 2,5 % |
+| `poetry` | 403 | 50 | 3 | 36,0 % |
+
+**`H-P6-6` is REFUTADA.** The registered prediction was `rho_reserva(poetry)` ≥ 80 % with a
+`cota_error` of ±15 and the falsifier under 50 %; the measurement is 36,0 % over 403 type edges and 50
+destinations, so the falsifier fires. Nearly two thirds of `poetry`'s type edges point at modules the
+tree does execute: `t` measures *when a file imports* — its own convention — not *what exists only for
+the checker*. The product consequence is negative and worth publishing: a filter that dropped
+`TYPE_CHECKING` cycles by discarding reserved targets would have removed 3 of 50 modules in the worst
+subject. Cycles through type edges are broken by class, not by codomain.
+
+Declared limits, each with its reader. Resolution coverage is read as the ratio it is — `1 −
+sin_resolver / aristas` — and not printed, because a ratio copied next to its own two addends is the
+figure that goes stale first: it exiled `poetry` at 0,798 on a page whose table already carried the
+380 and the 1 501 that produce it. Anything below 0,9 puts a subject out of the verdict, and the run
+says so.
+
+The exile was the instrument's defect, not the subject's: 380 of `poetry`'s imports name
+`poetry.core.*`, and none of them can live in that tree — `poetry/core/` does not exist, and the code
+that answers is the separate `poetry-core` distribution sharing the namespace. A ratio over the index
+cannot tell a module the index lost from a module that was never here. The test is made on the
+filesystem instead: a dotted name can live in the tree only if every interior prefix exists on disk,
+so an absent `poetry/core/` makes those 380 external, like `import os`, and their mass is published as
+`externos_por_prefijo` rather than absorbed. Disk and not index on purpose — a pruned file (`.venv`,
+`build`) does exist, and absolving it would be a zero that is not a zero.
+
+What survives that test is a real hole: three edges in 14 597 (0,02 %) — the vendored
+`pydantic_core/__init__.py` importing its compiled `._pydantic_core`, and two mypy fixtures importing a
+module they invent. One more shape adds a destination without being a hole: `from . import X` where
+`X` is an attribute and not a submodule resolves to the package, because that is what the import
+statement binds — 209 edges in `pydantic` and `rich` that a name-based resolver drops from the graph,
+and with them from every denominator on this page.
+
+The parser's grammar is part of the universe — with CPython 3.9 these six trees silently lose six
+files of `pydantic`, among them `_internal/_generics.py` (45 edges), and one of `poetry` (5 edges);
+the table above is 3.14.8 with zero unreadable files, and the count of unreadable files is printed
+next to the run. A guard that cannot be folded (`if TYPE_CHECKING or x:`) is counted as an import —
+the direction that hides no cycle — and published as `guardas_indecisas`, which counts type guards
+and not every `if` in the subject.
 
 Reproduce, at the commits above, pinned inside the tool:
 
 ```bash
 git clone -q --depth 1 https://github.com/alexisromtz-lab/alexisromtz-lab /tmp/vin && \
-python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones
+python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones --por-destino
 ```
+
+Both tables above are read from one dated capture rather than retyped, which is what keeps a row from
+drifting away from its instrument: `--captura medicion_fase.json` writes the six rows with the
+timestamp, the interpreter and the argv that produced them, and `tests/test_fase_py.py` fails when a
+number here and a number there disagree. A reader who trusts neither can read the JSON and skip both.
 
 ## What the reader cannot tell you
 
