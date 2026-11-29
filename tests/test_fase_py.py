@@ -22,6 +22,7 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
 from __future__ import annotations
 
 import ast
+import json
 import subprocess
 import sys
 import tempfile
@@ -138,6 +139,63 @@ class Veredicto(unittest.TestCase):
         self.assertIn("pyd (1 ilegibles)", v)
 
 
+class Codominio(unittest.TestCase):
+    """H-P6-6: `t` mide superficie reservada, y reservado es no recibir lo que se ejecuta."""
+
+    def _medir(self, ficheros):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return f._medir(_arbol(Path(tmp.name), ficheros))
+
+    def test_reservado_solo_si_nada_se_ejecuta(self):
+        m = self._medir({
+            "p/__init__.py": "",
+            "p/tipos.py": "Alias = int\n",
+            "p/valor.py": "V = 1\n",
+            "p/tarde.py": "T = 2\n",
+            "p/usa.py": (
+                "from .valor import V\n"
+                "if TYPE_CHECKING:\n"
+                "    from .tipos import Alias\n"
+                "    from .valor import V as W\n"
+                "    from .tarde import T\n"
+                "def g():\n"
+                "    from .tarde import T\n"
+                "    return T\n"
+            ),
+        })
+        self.assertEqual((m["type"], m["t_only"], m["rho_reserva"]), (3, 1, 0.3333))
+
+    def test_sin_aristas_de_tipo_rho_es_no_medido(self):
+        m = self._medir({"p/__init__.py": "", "p/a.py": "import os\n"})
+        self.assertIsNone(m["rho_reserva"])
+        self.assertEqual(m["t_only"], 0)
+
+    def test_tabla_de_destino_de_columnas_uniformes(self):
+        filas = [f.fila("a", {"type": 3, "t_destinos": 2, "t_only": 1,
+                              "rho_reserva": 0.3333, "cobertura": 1.0}, "abc1234")]
+        lineas = f.tabla_destino(filas).splitlines()
+        self.assertEqual(len(lineas), 3)
+        self.assertEqual(len({lin.count("|") for lin in lineas}), 1)
+        self.assertEqual(lineas[0].count("|") - 1, 5)
+        # `cobertura` no se imprime: es 1 - sin_resolver/aristas y ya esta en la fila.
+        self.assertNotIn("cobertura", lineas[0])
+
+    def test_veredicto_tres_estados(self):
+        base = {"sujeto": "poetry", "cobertura": 1.0, "type": 403, "fallos_parse": []}
+        self.assertTrue(f._h_p6_6([{**base, "rho_reserva": 0.85}]).startswith(
+            "H-P6-6 CONFIRMADA dentro"))
+        self.assertIn("falsador disparado", f._h_p6_6([{**base, "rho_reserva": 0.49}]))
+        # La banda muerta no se redondea hacia arriba: prediccion fallada no es refutacion.
+        self.assertIn("REFUTADA POR COTA", f._h_p6_6([{**base, "rho_reserva": 0.60}]))
+
+    def test_cobertura_baja_retiene_el_veredicto(self):
+        v = f._h_p6_6([{"sujeto": "poetry", "cobertura": 0.798, "type": 403,
+                        "fallos_parse": [], "rho_reserva": 0.99}])
+        self.assertIn("NO_MEDIDO EN COBERTURA", v)
+        self.assertNotIn("CONFIRMADA", v)
+
+
 class Cohorte(unittest.TestCase):
     """Lo que se puede afirmar sin red: el pin y la forma de la tabla."""
 
@@ -157,7 +215,8 @@ class Cohorte(unittest.TestCase):
         lineas = f.tabla(filas).splitlines()
         self.assertEqual(len(lineas), 4)
         self.assertEqual(len({lin.count("|") for lin in lineas}), 1)
-        self.assertEqual(lineas[0].count("|") - 1, 12)
+        self.assertEqual(lineas[0].count("|") - 1, 11)
+        self.assertNotIn("cobertura", lineas[0])
 
     def test_self_test_delega_y_pasa(self):
         r = subprocess.run([sys.executable, "-B", str(HERRAMIENTA), "--self-test"],
@@ -170,6 +229,73 @@ class Cohorte(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn("NO_MEDIDO", r.stderr)
+
+
+class TablaPublicada(unittest.TestCase):
+    """La cifra publicada ES la corrida: si una deriva, esto falla.
+
+    Lee `medicion_fase.json` (la captura fechada) contra las dos tablas de
+    `BARRIDO.md`. Sin red y sin re-correr la cohorte: 4 KB en vez de seis clones.
+    """
+
+    @staticmethod
+    def _tabla(cabecera):
+        lineas = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8").splitlines()
+        i = lineas.index(cabecera)
+        filas = []
+        for lin in lineas[i + 2:]:
+            if not lin.startswith("|"):
+                break
+            filas.append([c.strip().strip("`") for c in lin.strip("|").split("|")])
+        return filas
+
+    @staticmethod
+    def _num(txt):
+        txt = txt.replace(" ", "").replace(",", ".").strip()
+        return float(txt.rstrip("%")) / (100.0 if txt.endswith("%") else 1.0)
+
+    def setUp(self):
+        self.carga = json.loads((RAIZ / "medicion_fase.json").read_text(encoding="utf-8"))
+
+    def test_1_la_captura_declara_de_donde_sale(self):
+        self.assertTrue(self.carga["medido_en"].endswith("+00:00"))
+        self.assertIn("fase_py.py", self.carga["comando"])
+        self.assertEqual(len(self.carga["filas"]), 6)
+
+    def test_2_particion_publicada_igual_a_la_medida(self):
+        filas = self._tabla("| sujeto | commit | aristas | import | deferred | type |"
+                            " d | t | ciclos | modulos | sin_resolver |")
+        self.assertEqual([f[0] for f in filas], [x["sujeto"] for x in self.carga["filas"]])
+        for celda, medido in zip(filas, self.carga["filas"]):
+            aristas, imp, dif, typ = (self._num(c) for c in celda[2:6])
+            self.assertEqual((aristas, imp, dif, typ),
+                             (medido["aristas"], medido["import"], medido["deferred"], medido["type"]),
+                             celda[0])
+            self.assertAlmostEqual(self._num(celda[6]), medido["d"], delta=6e-4, msg=celda[0])
+            self.assertAlmostEqual(self._num(celda[7]), medido["t"], delta=6e-4, msg=celda[0])
+            self.assertEqual([int(x) for x in celda[8].split("->")],
+                             [medido["ciclos_todas"], medido["ciclos_import"]], celda[0])
+            self.assertEqual([int(x) for x in celda[9].split("->")],
+                             [medido["modulos_todas"], medido["modulos_import"]], celda[0])
+            self.assertEqual(int(celda[10]), medido["sin_resolver"], celda[0])
+            if len(celda) > 11:  # la pagina puede publicar la compuerta; si lo hace, cuadra
+                self.assertAlmostEqual(self._num(celda[11]), medido["cobertura"], delta=6e-4)
+
+    def test_3_codominio_publicado_igual_al_medido(self):
+        filas = self._tabla("| sujeto | type | destinos | t_only | rho_reserva |")
+        self.assertEqual([f[0] for f in filas], [x["sujeto"] for x in self.carga["filas"]])
+        for celda, medido in zip(filas, self.carga["filas"]):
+            self.assertEqual(int(celda[1]), medido["type"], celda[0])
+            self.assertEqual(int(celda[2]), medido["t_destinos"], celda[0])
+            self.assertEqual(int(celda[3]), medido["t_only"], celda[0])
+            self.assertAlmostEqual(self._num(celda[4]), medido["rho_reserva"], delta=6e-4, msg=celda[0])
+
+    def test_4_el_veredicto_publicado_sale_del_instrumento(self):
+        self.assertEqual(self.carga["filas"][-1]["sujeto"], "poetry")
+        veredicto = f._h_p6_6(self.carga["filas"])
+        self.assertIn("REFUTADA", veredicto)
+        self.assertIn("0.3598", veredicto)
+        self.assertIn("REFUTADA", (RAIZ / "BARRIDO.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
