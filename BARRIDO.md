@@ -838,6 +838,68 @@ What that leaves for a scanner is a split by verb, and it is the export to `plat
   actually loads, and here every one of the 26 does, so no module of the budget is spent on a file that
   never runs.
 
+### What the fee buys, and what the cheap reader cannot price (`H-P6-13`)
+
+The section above left one verb unpriced: *verify* is runtime-sufficient, *propose* is not — but how much
+of the type mass the cheap reader holds was never a measurement, it was a hope. The cut proposed for this
+section was to compare the half-coverage prefix over `import ∪ deferred` against `C_type`. It is retired
+before measuring, and by algebra rather than by trial: `H-P6-12` already measured that all 26 spine modules
+load at runtime, so the spine's *set* lies entirely inside the executing graph. Unioning the deferred
+phase adds no destination to `C_type`; it can only re-weight the ranking. What the proposed cut asks is
+therefore whether a prefix survives a change of weights — exactly what the previous section refuted.
+Measuring it would have been the same defect as verifying an identity and publishing it as a hypothesis.
+
+Replacing a question about order with a question about mass gives a coordinate that does not depend on the
+weight vector at all. Two clauses, both integer comparisons, both sealed before the run, both read from
+`medicion_espina.json` with no tree opened and no clone fetched:
+
+- **`C1`, coverage** — `4·dentro ≥ 3·masa` in every measured subject, where `dentro` is the type mass whose
+  destination appears in the executing graph (`import ∪ deferred`, the most favourable reading for a cheap
+  reader). Falsifier `2·dentro < masa`; dead band `[1/2; 3/4)`.
+- **`C2`, budget** — the count `k*` of core modules the runtime ranking needs to cover three quarters of the
+  *reachable* mass satisfies `5·k* ≤ nucleo`. Falsifier `2·k* > nucleo`; dead band `(nucleo/5; nucleo/2]`.
+  The denominator is the reachable mass and not the total, so that `C1` cannot decide `C2`.
+
+| sujeto | masa de tipo | en el grafo | presupuesto 3/4 | nucleo | parte |
+|---|---|---|---|---|---|
+| `rich` | 39 | 39 | 5 | 145 | 3,4 % |
+| `textual` | 150 | 132 | 53 | 576 | 9,2 % |
+| `httpx` | 7 | 6 | 7 | 23 | 30,4 % |
+| `fastapi` | 1 | 1 | 9 | 557 | 1,6 % |
+| `pydantic` | 78 | 75 | 26 | 68 | 38,2 % |
+| `poetry` | 102 | 102 | 59 | 193 | 30,6 % |
+| `aiohttp` | 29 | 29 | 42 | 89 | 47,2 % |
+
+**`H-P6-13` is PARCIAL: one half is confirmed, the other lands in its dead band.** `C1` holds 7 of 7, and
+by a wide margin: 384 of the 406 type edges the seven cores receive have their destination in a graph
+CPython executes, 94,6 %, with the worst case `httpx` at 6 of 7. Only 22 edges of 406 live in no executing
+graph at all — 18 of them in `textual`, 3 in `pydantic`, 1 in `httpx`. So the *magnitude* of type coupling
+is nearly free to observe: a reader that never resolves an annotation still counts 95 % of it.
+
+`C2` does not hold as a commitment. Four of the seven cores fall in the dead band, from `httpx` at 7 of 23
+modules (30,4 %) to `aiohttp` at 42 of 89 (47,2 %), which misses the falsifier by 3 modules. The seven
+budgets span 1,6 % to 47,2 % of the core — a factor of 29 — and that span is the finding: **the magnitude
+of the spine is cheap and the address of the spine is not.** The cheap reader can tell a customer *how
+much* type coupling they carry almost for free; it cannot tell them *where to file the fix* without a
+price that varies twenty-ninefold by tree, and the one thing it cannot price at all is the annotation-only
+remainder, which it is not even able to see.
+
+`fastapi` shows the second effect in one row: its core receives a single type edge, and covering three
+quarters of one edge still costs 9 of 557 modules, because the destination sits 9th in the runtime
+ranking. A mass of 1 does not make the address short.
+
+The export to `platino-scan` follows from the two clauses and is a pair, never a member of it:
+
+- **Publish `(dentro/masa, k*·5/nucleo)` together.** The first says whether the runtime graph contains the
+  mass; the second says what it costs to reach it. Published alone, `k*` reads as a property of the tree
+  when it is a property of the ranking, and `dentro` reads as free when it is free only where it is large.
+- **Never quote a fixed fraction of the core.** "Harden the expensive fifth" is false for `aiohttp`
+  (47,2 %) and vacuous for `fastapi` (1,6 %). The budget is a per-tree measurement, and this table is the
+  proof that it cannot be interpolated.
+- **Say which graph.** `import` alone is what executes on module load; `import ∪ deferred` is what executes
+  at all. `H-P6-12` measures the first, this section the second, and a reader that folds the two measures
+  neither.
+
 ### Declared limits, each with its reader
 
 Resolution coverage is read as the ratio it is — `1 −
@@ -892,10 +954,11 @@ re-verify — and a pin that moves invalidates the stored row instead of silentl
 table has a third: `medicion_espina.json` carries the weight of every destination module, so the file
 list under it is recomputed offline, and the run reuses its rows while all seven pins stand.
 
-Those three captures also compose a fourth artefact, `INFORME_FASE_PY.md`, which is the twenty-eight
-coordinates of the seven subjects collected by name — `t`, `sigma`, `t_prod`, the width, the size of the
-core, the type destinations, the mass they receive, the half-coverage list and how much of it the
-executed graph recovers — followed by the two verdicts verbatim from the instrument. It reads no tree and
+Those three captures also compose a fourth artefact, `INFORME_FASE_PY.md`, which is the coordinates of
+the seven subjects collected by name — `t`, `sigma`, `t_prod`, the width, the size of the
+core, the type destinations, the mass they receive, the half-coverage list, how much of it the
+executed graph recovers, how much of the mass executes and what three quarters of it costs in modules —
+followed by the three verdicts verbatim from the instrument. It reads no tree and
 touches no network: `--informe` loads the same three JSON files, so regenerating it costs milliseconds and
 refuting it costs one command, `cmp INFORME_FASE_PY.md` against a fresh run. It carries no generation
 date on purpose — the dated fact is each capture's `medido_en` — which is what makes it byte-reproducible.

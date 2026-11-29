@@ -1427,6 +1427,156 @@ def _h_p6_12(filas) -> str:
             + ". ".join(clausulas) + f".{cuerpo}{cola}")
 
 
+def _masa_ejecutada(f) -> dict:
+    """Masa por destino del grafo que SI se ejecuta: `import` al importar, `deferred` al
+    llamar. Es el universo del lector barato —distinguir el cuerpo de una funcion de una
+    guarda `TYPE_CHECKING` es mirar la profundidad del nodo, no resolver anotaciones— y se
+    toma la lectura MAS FAVORABLE a ese lector: si pierde sumando la fase diferida, pierde
+    con cualquier subconjunto suyo.
+    """
+    a, b = _masa_espina(f, "import"), _masa_espina(f, "deferred")
+    return {n: a.get(n, 0) + b.get(n, 0) for n in set(a) | set(b)}
+
+
+def _presupuesto(tipo, ejecutado, num: int, den: int, masa: int):
+    """Modulos minimos del ranking de ejecucion cuya masa de tipo alcanza `num/den` de `masa`.
+
+    `objetivo` es el techo entero de la fraccion y la comparacion es entre enteros: el
+    redondeo de una celda no puede mover el presupuesto de ficheros que se le factura a un
+    cliente. Devuelve `None` si el ranking se agota antes de alcanzarlo — una captura
+    imposible no es cero modulos.
+    """
+    objetivo, acumulado = -(-num * masa // den), 0
+    orden = sorted(ejecutado.items(), key=lambda kv: (-kv[1], kv[0]))
+    for k, (nombre, _) in enumerate(orden, 1):
+        acumulado += tipo.get(nombre, 0)
+        if acumulado >= objetivo:
+            return k
+    return None
+
+
+def _fila_p6_13(f):
+    """Coordenadas de H-P6-13 para un sujeto, o `(motivo,)` si queda fuera.
+
+    Una sola implementacion: el veredicto y la linea del informe no pueden discrepar por
+    calcular la masa alcanzable en dos sitios.
+    """
+    if f.get("fallos_parse") or (f.get("cobertura") or 0) < 0.9:
+        return (f["sujeto"] + " (cobertura)",)
+    tipo, ejecutado = _masa_espina(f, "type"), _masa_ejecutada(f)
+    if not _conjunto_cubre(tipo) or not ejecutado:
+        return (f["sujeto"] + " (sin espina)",)
+    masa = sum(tipo.values())
+    dentro = sum(n for d, n in tipo.items() if d in ejecutado)
+    nucleo = f.get("fich_prod") or 0
+    if not dentro:
+        return (f["sujeto"] + " (sin masa ejecutable)",)
+    if nucleo <= 0:
+        return (f["sujeto"] + " (sin nucleo)",)
+    return (f["sujeto"], masa, dentro, _presupuesto(tipo, ejecutado, 3, 4, dentro), nucleo)
+
+
+def _h_p6_13(filas) -> str:
+    """Veredicto de H-P6-13: cuanto del acoplamiento de tipo vive en el grafo que ejecuta y
+    cuanto cuesta, en ficheros, blindar lo que vive alli.
+
+    Retirada previa, por algebra y no por medida. La propuesta era comparar el prefijo de la
+    mitad sobre `import + deferred` contra `C_type`. H-P6-12 ya midio que los 26 modulos de
+    la lista SE CARGAN en ejecucion: el conjunto de la espina esta entero en el grafo que
+    ejecuta, y lo que no sobrevive es el ORDEN —un prefijo es funcion del vector de pesos—.
+    Cambiar `import` por `import + deferred` no anade ni un destino a la espina: solo
+    RERRANKEA. Asi que la dicotomia propuesta (defecto de fase contra defecto de resolucion)
+    es vacia en el conjunto, y en el orden pregunta por la invariancia que H-P6-12 ya refuto.
+    Se retira antes de medirla; en su lugar se pide a la curva lo que un prefijo no puede
+    prometer sin depender del desempate: (modulos blindados, masa cubierta).
+
+    C1 (cobertura): el grafo que ejecuta contiene `4*dentro >= 3*masa` de la masa de tipo del
+        nucleo, en todos los sujetos medidos. Falsador `2*dentro < masa`: mas de la mitad del
+        acoplamiento de tipo se nombra en anotaciones que jamas se importan, y entonces el
+        grafo barato no contiene la magnitud que el cliente quiere reducir. Banda muerta
+        `[1/2, 3/4)`.
+    C2 (presupuesto): el numero de modulos `k*` que el ranking de ejecucion necesita para
+        cubrir tres cuartos de la masa ALCANZABLE cumple `5*k* <= nucleo`, en todos los
+        sujetos medidos. Falsador `2*k* > nucleo`: blindar la espina pide mas de medio
+        nucleo y no hay compromiso acotado que vender. Banda muerta `(nucleo/5, nucleo/2]`.
+
+    C1 y C2 no se implican: C1 mide la masa que el grafo contiene; C2 mide a que precio se
+    compra la que contiene. El denominador de C2 es la masa alcanzable y no la total, para
+    que la cobertura no pueda confundir el veredicto del presupuesto. El umbral es
+    universal sobre los medidos, como en H-P6-11 y H-P6-12: con siete sujetos una mayoria es
+    una moneda, y un vendedor que con seis acierta y uno miente sigue mintiendo al septimo.
+    """
+    medidos, excluidos = [], []
+    for f in filas:
+        fila = _fila_p6_13(f)
+        if len(fila) == 1:
+            excluidos.append(fila[0])
+        else:
+            medidos.append(fila)
+    if len(medidos) < 3:
+        return ("H-P6-13 NO_MEDIDO: la cobertura y el presupuesto sobre menos de tres"
+                " sujetos son una anecdota; hacen falta al menos tres nucleos con espina y"
+                " masa ejecutable.")
+    fallos_c1 = [m for m in medidos if 2 * m[2] < m[1]]
+    banda_c1 = [m for m in medidos if 2 * m[2] >= m[1] and 4 * m[2] < 3 * m[1]]
+    if fallos_c1:
+        n, masa, dentro, _, _ = min(fallos_c1, key=lambda m: (m[2] / m[1], m[0]))
+        c1 = (f"C1 REFUTADA (falsador): en {len(fallos_c1)} de {len(medidos)} nucleos el"
+              f" grafo que ejecuta contiene menos de la mitad de la masa de tipo; el peor,"
+              f" `{n}`, con {dentro} de {masa}")
+    elif banda_c1:
+        n, masa, dentro, _, _ = min(banda_c1, key=lambda m: (m[2] / m[1], m[0]))
+        c1 = (f"C1 EN BANDA MUERTA: en `{n}` el grafo que ejecuta contiene {dentro} de {masa}"
+              " de la masa de tipo, entre la mitad y los tres cuartos")
+    else:
+        peor = min(medidos, key=lambda m: (m[2] / m[1], m[0]))
+        c1 = (f"C1 CONFIRMADA: el peor, `{peor[0]}`, guarda {peor[2]} de {peor[1]} de la"
+              " masa de tipo del nucleo en el grafo que ejecuta")
+    fallos_c2 = [m for m in medidos if m[3] is None or 2 * m[3] > m[4]]
+    banda_c2 = [m for m in medidos if m[3] is not None and 2 * m[3] <= m[4]
+                and 5 * m[3] > m[4]]
+    if fallos_c2:
+        n, _, _, k, nucleo = min(
+            fallos_c2, key=lambda m: (m[4] if m[3] is None else m[3] / m[4], m[0]))
+        detalle = ("no alcanza tres cuartos ni comprando el nucleo entero" if k is None
+                   else f"pide {k} de {nucleo} modulos para cubrir tres cuartos")
+        c2 = (f"C2 REFUTADA (falsador): en {len(fallos_c2)} de {len(medidos)} nucleos el"
+              f" ranking de ejecucion {detalle}; el primero, `{n}`")
+    elif banda_c2:
+        n, _, _, k, nucleo = min(banda_c2, key=lambda m: (m[3] / m[4], m[0]))
+        c2 = (f"C2 EN BANDA MUERTA: en `{n}` blindar tres cuartos de la masa alcanzable pide"
+              f" {k} de {nucleo} modulos, entre un quinto y la mitad del nucleo")
+    else:
+        peor = min(medidos, key=lambda m: (m[4] / m[3] if m[3] else 0, m[0]))
+        c2 = (f"C2 CONFIRMADA: el peor, `{peor[0]}`, compra tres cuartos de la masa"
+              f" alcanzable con {peor[3]} de {peor[4]} modulos")
+    clausulas = [c1, c2]
+    estados = [c.split()[1].rstrip(":") for c in clausulas]
+    n_ok = estados.count("CONFIRMADA")
+    cola = f" Fuera de la medicion: {', '.join(excluidos)}." if excluidos else ""
+    fuera_masa = sum(m[1] - m[2] for m in medidos)
+    total_masa = sum(m[1] for m in medidos)
+    if n_ok == len(estados):
+        cabeza_v = "H-P6-13 CONFIRMADA"
+        cuerpo = (" El grafo que ejecuta contiene el acoplamiento de tipo y lo compra con una"
+                  " fraccion acotada del nucleo: un lector sin resolucion de anotaciones"
+                  " puede dimensionar el trabajo, y la pasada de tipos afina el orden.")
+    elif not n_ok:
+        cabeza_v = "H-P6-13 REFUTADA"
+        cuerpo = (f" {fuera_masa} de {total_masa} aristas de tipo del nucleo no viven en"
+                  " ningun grafo que se ejecute, y las que viven no se compran con un"
+                  " presupuesto acotado: el valor del instrumento es la resolucion de"
+                  " anotaciones, no la lista de ficheros que un linter sintactico puede"
+                  " escribir.")
+    else:
+        cabeza_v = "H-P6-13 PARCIAL"
+        cuerpo = (f" {fuera_masa} de {total_masa} aristas de tipo del nucleo quedan fuera de"
+                  " todo grafo que se ejecute: una de las dos mitades del precio esta"
+                  " resuelta y se publica sola, sin prometer la otra.")
+    return (f"{cabeza_v} sobre {len(medidos)} nucleos con espina y masa ejecutable. "
+            + ". ".join(clausulas) + f".{cuerpo}{cola}")
+
+
 def _informe_texto(fuentes):
     """Compone el informe desde las capturas ya cargadas. Devuelve `(rc, texto)`.
 
@@ -1454,7 +1604,7 @@ def _informe_texto(fuentes):
     lineas = [
         "<!-- informe generado por `tools/fase_py.py --informe`; no se edita a mano: se"
         " regenera -->",
-        f"# Acoplamiento de tipos por sujeto — {len(espina)} arboles, cuatro coordenadas",
+        f"# Acoplamiento de tipos por sujeto — {len(espina)} arboles, cinco coordenadas",
         "",
         "Cada sujeto lleva las mismas coordenadas y la lista que las convierte en trabajo: `t`"
         " (cuota de tipo sobre las aristas), `sigma` (cuota nacida en el arbol de pruebas),"
@@ -1462,6 +1612,9 @@ def _informe_texto(fuentes):
         " de tipo del nucleo, y en cuales). El ancho del intervalo que `(t, sigma)` deja sobre"
         " `t_prod` se publica junto a `t_prod` porque decide si la pareja basta o si el nucleo"
         " hay que medirlo; cuando el ancho supera al propio nucleo, la pareja no lo contiene.",
+        "La quinta coordenada es el precio: cuanta de esa masa de tipo vive en el grafo que"
+        " se ejecuta y cuantos modulos del nucleo hay que blindar, ordenando por ese grafo,"
+        " para cubrir tres cuartos de ella.",
         "",
         "Todo lo que sigue sale de tres capturas versionadas —cero red, cero AST, cero"
         f" arbol abierto— y de una sola gramatica: {gramatica}.",
@@ -1511,6 +1664,17 @@ def _informe_texto(fuentes):
         else:
             recupera = "NO_MEDIDO: sin masa de importacion en el nucleo"
         lineas.append(f"| recuperacion por el grafo ejecutado | {recupera} |")
+        fila = _fila_p6_13(f)
+        if len(fila) == 1:
+            lineas.append(f"| masa de tipo en el grafo que ejecuta | NO_MEDIDO: {fila[0]} |")
+        else:
+            _, masa, dentro, k_estrella, nucleo = fila
+            lineas.append(f"| masa de tipo en el grafo que ejecuta | {dentro} de {masa}"
+                          f" ({_pct(dentro / masa, coma=True)}) |")
+            presupuesto = ("no alcanza" if k_estrella is None else
+                           f"{k_estrella} de {nucleo} modulos"
+                           f" ({_pct(k_estrella / nucleo, coma=True)})")
+            lineas.append(f"| presupuesto para tres cuartos | {presupuesto} |")
         lineas.append("")
 
     lineas += [
@@ -1520,15 +1684,25 @@ def _informe_texto(fuentes):
         "",
         f"`H-P6-12` — {_h_p6_12(espina)}",
         "",
+        f"`H-P6-13` — {_h_p6_13(espina)}",
+        "",
         "## Limites declarados",
         "",
         "- La lista de la mitad es un prefijo por peso del acoplamiento entrante: nombra los"
         " modulos cuya firma rompe a mas consumidores, no los que mas importan.",
-        "- El grafo ejecutado es la fase `import` con `TYPE_CHECKING` plegado a False. Un"
-        " lector que trate las ramas de tipo como runtime mide otro universo y su lista no es"
-        " esta.",
+        "- Dos conjuntos se llaman ejecucion y no son el mismo: H-P6-12 mide la fase"
+        " `import` —lo que corre al importar el modulo, con `TYPE_CHECKING` plegado a"
+        " False—, y H-P6-13 mide `import + deferred`, la diferida incluida, porque el"
+        " import dentro de una funcion tambien se ejecuta, solo que al llamarla. La"
+        " cobertura y el presupuesto de H-P6-13 son sobre el segundo; la recuperacion y"
+        " las cabezas de H-P6-12, sobre el primero. Un lector que trate las ramas de tipo"
+        " como runtime mide otro universo y su lista no es esta.",
+        "- El presupuesto de H-P6-13 ordena por `import + deferred`, la lectura mas"
+        " favorable al lector barato. Con `import` solo el universo alcanzable es un"
+        " subconjunto y la masa dentro no puede crecer, pero el presupuesto en modulos es"
+        " funcion del orden y NO se deduce de este: se mide aparte o queda `NO_MEDIDO`.",
         "- Un sujeto cuya cobertura de resolucion baje de 0,9 o con ficheros ilegibles queda"
-        " fuera de los dos veredictos y se nombra en ellos.",
+        " fuera de los veredictos y se nombra en ellos.",
         "",
     ]
     texto = "\n".join(lineas)
@@ -2014,6 +2188,48 @@ def self_test() -> int:
         ok.append(("hp612-sin-runtime", _h_p6_12(
             rec + [fr("v", {"a": 1}, {})]).startswith("H-P6-12 CONFIRMADA")))
 
+        # H-P6-13: la fase diferida SUMA al grafo que ejecuta —es el universo del lector
+        # barato— y el presupuesto se cuenta con enteros, con techo exacto y `None` cuando
+        # el ranking se agota: una captura imposible no es cero modulos.
+        ok.append(("p613-masa-ejecutada", _masa_ejecutada(
+            {"espina": {"import": {"a": 2}, "deferred": {"a": 3, "b": 1},
+                        "type": {"z": 9}}}) == {"a": 5, "b": 1}))
+        ok.append(("p613-presupuesto-techo",
+                   _presupuesto({"a": 3, "b": 3, "c": 2}, {"a": 1, "b": 1, "c": 1},
+                                3, 4, 8) == 2))
+        ok.append(("p613-presupuesto-agotado",
+                   _presupuesto({"a": 5, "b": 5}, {"a": 9}, 3, 4, 10) is None))
+        ok.append(("p613-confirma", _h_p6_13(rec).startswith("H-P6-13 CONFIRMADA")))
+        # La mayor parte de la masa de tipo se nombra y no se importa: el grafo que ejecuta
+        # no contiene la magnitud que el cliente quiere reducir.
+        ok.append(("p613-c1-falsador", "C1 REFUTADA (falsador)" in _h_p6_13(
+            [fr("a", {"z": 10, "a": 1}, {"a": 50})] + rec[1:])))
+        # Dos de cinco: ni el falsador (2*2 < 5 es falso) ni los tres cuartos (4*2 < 15).
+        ok.append(("p613-c1-banda", "C1 EN BANDA MUERTA" in _h_p6_13(
+            [fr("a", {"a": 5, "b": 5}, {"a": 5})] + rec[1:])))
+        # La masa esta entera en el grafo, pero el ranking barato pone tres modulos vacios
+        # delante de ella: tres cuartos de 10 pide 11 de 20 modulos y el precio no es un
+        # compromiso acotado.
+        def fr13(nombre, tipo, importa, v_prod=20):
+            return {"sujeto": nombre, "fich_prod": v_prod, "t_prod": 0.05,
+                    "cobertura": 1.0, "fallos_parse": [],
+                    "espina": {"type": dict(tipo), "import": dict(importa),
+                               "deferred": {}}}
+
+        caro = fr13("b", {f"t{i}": 1 for i in range(10)},
+                    {"j0": 1000, "j1": 1000, "j2": 1000,
+                     **{f"t{i}": 1 for i in range(10)}})
+        ok.append(("p613-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_13(
+            [caro] + rec[1:]) and "H-P6-13 PARCIAL" in _h_p6_13([caro] + rec[1:])))
+        # Un modulo basura menos: diez de veinte, entre un quinto y la mitad del nucleo.
+        medio = fr13("b", {f"t{i}": 1 for i in range(10)},
+                     {"j0": 1000, "j1": 1000, **{f"t{i}": 1 for i in range(10)}})
+        ok.append(("p613-c2-banda", "C2 EN BANDA MUERTA" in _h_p6_13([medio] + rec[1:])))
+        ok.append(("p613-cohorte-corta",
+                   _h_p6_13(rec[:2]).startswith("H-P6-13 NO_MEDIDO:")))
+        ok.append(("p613-sin-espina", _h_p6_13(
+            rec + [fr("v", {}, {"a": 1})]).startswith("H-P6-13 CONFIRMADA")))
+
         # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
         # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
         def capa(filas, gram="3.14.8"):
@@ -2040,7 +2256,11 @@ def self_test() -> int:
                                     ("e", capa([esp_b]))])
         ok.append(("informe-cargado-fuera",
                    "1 de 2 en el prefijo de la mitad; 2 de 2 cargados en ejecucion" in texto_b))
-        ok.append(("informe-veredicto", "`H-P6-12` — H-P6-12" in texto))
+        ok.append(("informe-veredicto", "`H-P6-12` — H-P6-12" in texto
+                   and "`H-P6-13` — H-P6-13" in texto))
+        ok.append(("informe-presupuesto",
+                   "| masa de tipo en el grafo que ejecuta | 3 de 12 (25,0 %) |" in texto
+                   and "| presupuesto para tres cuartos | 1 de 20 modulos (5,0 %) |" in texto))
         ok.append(("informe-gramatica", _informe_texto(
             [("f", capa([fase_a])), ("o", capa([], "3.9.6")), ("e", capa([esp_a]))])[0] == 4))
         ok.append(("informe-falta-una", _informe_texto([("f", capa([]))])[0] == 2))
