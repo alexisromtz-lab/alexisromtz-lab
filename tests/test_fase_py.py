@@ -1175,5 +1175,149 @@ class Informe(unittest.TestCase):
             self.assertFalse((Path(tmp) / "INFORME_FASE_PY.md").exists())
 
 
+class PrecioDelOrden(unittest.TestCase):
+    """`H-P6-15`: lo unico falsable del lector ciego es su factura, no su cobertura.
+
+    Su conjunto contiene al de las anotaciones por construccion —toda arista de tipo es un
+    import, y la union de las tres fases lo incluye—, asi que publicar su cobertura como
+    merito seria vender un teorema. Lo que se mide es el orden: cuantos modulos del nucleo
+    pide para el mismo objetivo de nueve decimos. Este banco protege las dos cosas que un
+    instrumento puede olvidar sin fallar: que el residuo se cuenta en MASA y que el objetivo
+    es el mismo en los dos lectores.
+    """
+
+    def test_1_la_cohorte_publicada_confirma_el_precio(self):
+        filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        veredicto = f._h_p6_15(filas)
+        self.assertTrue(veredicto.startswith("H-P6-15 CONFIRMADA"), veredicto)
+        self.assertIn("C1 CONFIRMADA", veredicto)
+        self.assertIn("C2 CONFIRMADA", veredicto)
+        # el peor caso de la cohorte se nombra: 7 modulos frente a 1 en `fastapi`
+        self.assertIn("`fastapi`", veredicto)
+
+    def test_2_el_ciego_no_es_un_cuarto_peldano(self):
+        """En los siete sujetos medidos ordenar sin separar la fase cuesta modulos."""
+        filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        for m in filas:
+            _, _, k3, k_ciego, _, _ = f._ciego(m)
+            self.assertIsNotNone(k3, m["sujeto"])
+            self.assertGreater(k_ciego, k3, m["sujeto"])
+
+    def test_3_el_residuo_se_cuenta_en_masa(self):
+        """Un destino pesado fuera del grafo que ejecuta no puede leerse como `1`."""
+        fila = {"sujeto": "s", "fich_prod": 10, "t_prod": 0.1, "cobertura": 1.0,
+                "fallos_parse": [],
+                "espina": {"type": {"a": 20, "z": 60}, "import": {"a": 100},
+                           "deferred": {}}}
+        self.assertEqual(f._ciego(fila)[4], 60)
+
+    def test_4_escritura_imposible_no_se_calla(self):
+        """Un sujeto sin masa de tipo medible sale `NO_MEDIDO`, no con cero modulos."""
+        flaco = {"sujeto": "x", "fich_prod": 0, "t_prod": None, "cobertura": 1.0,
+                 "fallos_parse": [], "espina": {"type": {}, "import": {}, "deferred": {}}}
+        self.assertEqual(len(f._ciego(flaco)), 1)
+        self.assertIn("—", f.tabla_ciego([flaco]))
+
+    def test_5_tabla_y_veredicto_no_discrepan(self):
+        """La tabla publica el factor; el veredicto nombra el peor. Es el mismo calculo."""
+        filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        tabla = f.tabla_ciego(filas)
+        for m in filas:
+            _, _, k3, k_ciego, _, _ = f._ciego(m)
+            self.assertIn(f"| `{m['sujeto']}` |", tabla)
+            self.assertIn(f"| {k3} | {k_ciego} |", tabla, m["sujeto"])
+        self.assertEqual(len(tabla.splitlines()), len(filas) + 2)
+
+    def test_6_la_tabla_publicada_se_recalcula_celda_a_celda(self):
+        """La pagina no es una copia: cada celda sale de `medicion_espina.json`."""
+        filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        publicadas = TablaPublicada._tabla(
+            "| tree | `Σ` | rung 3 (`k₃`) | blind reader (`k_∪`) | factor | residue (`Σ_R`)"
+            " | core |")
+        self.assertEqual([p[0] for p in publicadas], [m["sujeto"] for m in filas])
+        for celda, m in zip(publicadas, filas):
+            _, sigma, k3, k_ciego, sigma_r, nucleo = f._ciego(m)
+            self.assertEqual(int(celda[1]), sigma, m["sujeto"])
+            self.assertEqual((int(celda[2]), int(celda[3])), (k3, k_ciego), m["sujeto"])
+            self.assertEqual((int(celda[5]), int(celda[6])), (sigma_r, nucleo), m["sujeto"])
+            # el factor se publica con dos decimales: la tolerancia es media unidad de la
+            # ultima cifra, no mas, para que una celda cambiada no pase
+            self.assertAlmostEqual(TablaPublicada._num(celda[4].replace("×", "")),
+                                   k_ciego / k3, delta=6e-3, msg=m["sujeto"])
+
+    def test_7_el_cta_publicado_es_el_que_el_paquete_declara(self):
+        """El comando que capta y el manifiesto no pueden divergir: uno se ejecuta."""
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        manifiesto = (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+        nombre = manifiesto.split('name = "', 1)[1].split('"', 1)[0]
+        verbo = next(l.split("=", 1)[0].strip() for l in manifiesto.splitlines()
+                     if ":main" in l)
+        self.assertEqual((nombre, verbo), ("fase-py", "fase-py"))
+        self.assertIn(f"uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab"
+                      f" {verbo} --sujeto mio=RUTA --escalera --ciego", pagina)
+        # los dos verbos que el CTA vende se publican juntos o el comando no es ejecutable
+        for flag in ("--escalera", "--ciego"):
+            self.assertIn(flag, pagina)
+
+
+class Paquete(unittest.TestCase):
+    """El CTA se ejecuta sin clonar: `uvx --from git+… fase-py --self-test`.
+
+    Un comando de captacion que no arranca cuesta mas que no tenerlo. Lo que se protege es
+    lo que rompe en silencio: que el manifiesto deje de declarar el punto de entrada, que el
+    modulo se mueva fuera de la raiz que el paquete declara, o que aparezca una dependencia
+    externa en un instrumento que se vende como de cero instalacion.
+    """
+
+    def setUp(self):
+        texto = (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+        self.claves = {}
+        for linea in texto.splitlines():
+            linea = linea.strip()
+            if not linea or linea.startswith(("[", "#")):
+                continue
+            clave, _, valor = linea.partition("=")
+            self.claves[clave.strip()] = valor.strip()
+
+    def _valor(self, clave):
+        """Una sola linea por clave: el manifiesto es de tres campos y no admite ambiguedad."""
+        self.assertIn(clave, self.claves, f"falta `{clave}` en pyproject.toml")
+        return self.claves[clave]
+
+    def test_1_sin_dependencias_externas(self):
+        self.assertEqual(self._valor("dependencies"), "[]")
+        # El suelo lo sostiene una medida, no una corazonada: el informe sale byte a byte
+        # igual en 3.9.6 y en 3.14.8. Un suelo que excluya un interprete que funciona
+        # encarece la instalacion sin comprar nada.
+        minimo = int(self._valor("requires-python").strip('"').lstrip(">=").split(".")[0])
+        self.assertEqual(minimo, 3)
+        self.assertLessEqual(minimo, sys.version_info[0])
+
+    def test_2_el_punto_de_entrada_apunta_a_lo_que_existe(self):
+        destino = self._valor("fase-py").strip('"')
+        modulo, _, atributo = destino.partition(":")
+        self.assertEqual(modulo, "fase_py")
+        self.assertTrue(callable(getattr(f, atributo)))
+        self.assertEqual(self._valor("py-modules"), '["fase_py"]')
+
+    def test_3_el_modulo_vive_donde_el_paquete_lo_busca(self):
+        """`package-dir` dice `tools/`: si el instrumento se mueve, `uvx` instala un vacio."""
+        self.assertEqual(self._valor("package-dir"), '{"" = "tools"}')
+        self.assertTrue((RAIZ / "tools" / "fase_py.py").is_file())
+
+    def test_4_el_modo_de_uso_que_se_vende_existe(self):
+        """`--escalera` y `--ciego` son los dos verbos del CTA: sin ellos no hay comando."""
+        salida = subprocess.run(
+            [sys.executable, "-B", str(HERRAMIENTA), "--help"],
+            capture_output=True, text=True)
+        self.assertEqual(salida.returncode, 0, salida.stderr)
+        for verbo in ("--escalera", "--ciego", "--sujeto", "--informe"):
+            self.assertIn(verbo, salida.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

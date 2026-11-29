@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fase-py"
+version = "0.3.0"
+description = "Particion por fase de compilacion del grafo de imports Python, medida sobre AST"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+fase-py = "fase_py:main"
+
+[tool.setuptools]
+package-dir = {"" = "tools"}
+py-modules = ["fase_py"]

@@ -983,6 +983,86 @@ the three rungs, the residue and the reader that tree needs. The decision rule t
 one a buyer can act on: if rung 1 reaches, the cheap reader prices the spine; if it is INACCESIBLE, the
 annotation resolver is not an option to weigh, it is the first line of the work order.
 
+### What it costs not to separate the phase (`H-P6-15`)
+
+The ladder leaves an offer hanging: if rung 3 is the one that names the spine, why not sell one reader that
+sees everything and skip the ladder? This cut was assigned to answer a different question — split the
+22-edge residue into *lexical aliases* and *inference* — and the instrument retired it before it was
+measured, for the same reason the monotonicity lemma fell: **every edge this instrument counts is born in an
+`import` or a `from … import` statement**, and its class is decided by a guard (`type`) or by a function
+body (`deferred`). No annotation is ever resolved, so a name that appears only in an annotation produces no
+edge at all. `R_inference` is empty by construction, `R_alias` is the whole residue, and the "accessibility
+rescue" clause that came with the assignment is a theorem, not a measurement: the union of the three phases
+contains `E_type`, therefore its coverage is `Σ/Σ = 1`, therefore it is accessible at every count > 0. Both
+clauses were dropped, and the third such algebraic retirement in this lineage is published as such.
+
+What survives is falsifiable and is not algebra: **the set the blind reader sees is bigger, and that says
+nothing about its invoice.** A reader that ranks modules by the union of the three phases and accumulates
+type mass orders by `e(v) + t(v)` and accumulates `t(v)`. Per module the weight only grows; the *permutation*
+is a different one, and a different permutation can need more modules for the same bar. `k_∪ ≥ k₃` is not
+provable — with a constant `e` the orders coincide — so it is measured against the same fixed objective,
+nine tenths of `Σ`:
+
+- **`C1`, separating the phase pays** — the blind reader needs strictly more core modules than rung 3 in
+  every measured subject (`k_∪ > k₃`). Falsifier: two or more subjects where it needs no more — there the
+  order does not separate and the instrument is selling a preference. Dead band: exactly one.
+- **`C2`, the residue does not pay for itself** — in every subject with a residue, `4·Σ_R ≤ Σ`. Falsifier
+  `2·Σ_R > Σ`: the mass no syntactic reader sees is more than half the spine and the cheap readers are a
+  decoy. Dead band `Σ/4 < Σ_R ≤ Σ/2`.
+
+| tree | `Σ` | rung 3 (`k₃`) | blind reader (`k_∪`) | factor | residue (`Σ_R`) | core |
+|---|---|---|---|---|---|---|
+| `rich` | 39 | 10 | 34 | 3,40× | 0 | 145 |
+| `textual` | 150 | 50 | 204 | 4,08× | 18 | 576 |
+| `httpx` | 7 | 5 | 16 | 3,20× | 1 | 23 |
+| `fastapi` | 1 | 1 | 7 | 7,00× | 0 | 557 |
+| `pydantic` | 78 | 21 | 32 | 1,52× | 3 | 68 |
+| `poetry` | 102 | 25 | 48 | 1,92× | 0 | 193 |
+| `aiohttp` | 29 | 13 | 38 | 2,92× | 0 | 89 |
+
+**`H-P6-15` is CONFIRMED on both clauses, and its window is declared: this is a re-reading.** The capture
+predates the clause and the clauses were fixed inside the instrument before this page was written, but the
+cohort had already been read once for the ladder, so this is not an out-of-sample prediction and is not
+presented as one. What makes it refutable is the bench, not the timing: the verdict's two falsifiers and
+both dead bands are exercised on synthetic trees that must flip it (`p615-c1-falsador`,
+`p615-c1-banda`, `p615-c2-falsador`), so a claim that could never come out false is not what is being
+published. `C1` holds 7 of 7 — the factor runs from 1,52× in `pydantic` to 7,00× in `fastapi` — and `C2`
+holds where there is a residue to pay for. The cheapest tree in the table is also where the factor is
+worst: `fastapi` has one edge of type mass in 557 core modules, so both readers reach the bar immediately
+and the blind one pays six extra modules for a graph it does not need. That is the honest shape of the
+result: **the blind reader buys coverage it already had, and pays in directions.**
+
+The commercial reading follows from the two tables and needs no new number. The magnitude is cheap to know —
+rung 1 sees 94,6 % of the type mass — but the domicile is what gets bought, and it moves 29× across the
+cohort. The level a tree is billed at is a function of its measured reader and its core, not of its size:
+
+- **level 1 — free self-diagnosis.** Rung 1 reaches the bar and the prefix it needs is at most a fifth of
+  the core (`5·k₁ ≤ core`): `fastapi` (9 of 557). The answer is a list of files, not a project.
+- **level 2 — static coupling audit.** Rung 1 does not reach, but the rung that does stays inside that
+  fifth: none of the seven today, and that is a measurement, not a hole in the offer.
+- **level 3 — deep work order.** Either the only reader that reaches is the annotation resolver, or the
+  prefix it takes names more than a fifth of the core: `rich` (70 of 145), `textual` (50 of 576), `httpx`
+  (5 of 23), `pydantic` (45 of 68), `poetry` (111 of 193), `aiohttp` (45 of 89). Six of seven trees here are
+  not a diagnosis to read; they are a work order to place, and three of them have no cheap reader at any
+  price.
+
+The rung and the level are two different objects and the page will not let them collapse: `rich` needs rung
+1 (the cheap reader reaches the bar) and is billed at level 3 (it reaches it by naming half the core). One
+of them is a capability, the other a cost.
+
+The instrument is now installable without cloning, and the entry point is the one this page prints:
+
+```
+uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab fase-py --sujeto mio=RUTA --escalera --ciego
+```
+
+`--escalera` prints the three rungs, the residue and the reader a tree needs; `--ciego` prints this
+section's table and the level. No third-party dependency is installed — the manifest declares `dependencies
+= []` and a floor measured, not guessed: the report comes out byte for byte identical under CPython 3.9.6
+and 3.14.8, so the floor is `>=3.9`. The Python/TypeScript boundary declared above holds word for word for
+this section: `sys.path` resolution is the universe, and a monorepo resolved through `exports`, `paths` and
+`node_modules` is not described by any number on this page.
+
 ### Declared limits, each with its reader
 
 Resolution coverage is read as the ratio it is — `1 −

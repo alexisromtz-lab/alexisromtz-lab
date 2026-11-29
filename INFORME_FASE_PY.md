@@ -4,6 +4,7 @@
 Cada sujeto lleva las mismas coordenadas y la lista que las convierte en trabajo: `t` (cuota de tipo sobre las aristas), `sigma` (cuota nacida en el arbol de pruebas), `t_prod` (cuota dentro del nucleo) y la espina (en cuantos modulos aterriza la masa de tipo del nucleo, y en cuales). El ancho del intervalo que `(t, sigma)` deja sobre `t_prod` se publica junto a `t_prod` porque decide si la pareja basta o si el nucleo hay que medirlo; cuando el ancho supera al propio nucleo, la pareja no lo contiene.
 La quinta coordenada es el precio: cuanta de esa masa de tipo vive en el grafo que se ejecuta y cuantos modulos del nucleo hay que blindar, ordenando por ese grafo, para cubrir tres cuartos de ella.
 La sexta es la escalera: cuantos modulos pide cada lector —`import`, `import` mas diferidas, y las anotaciones— para cubrir nueve decimos de esa misma masa, con el residuo que solo ve un resolutor de anotaciones. La magnitud es barata de saber; el domicilio de la masa y el lector que hace falta para hallarlo, no.
+La septima es el precio de ordenar sin separar la fase: el lector que ve todas las aristas pide mas modulos que el de tipo en todos los sujetos medidos, asi que la separacion no es un refinamiento del diagnostico sino su condicion de uso.
 
 Todo lo que sigue sale de tres capturas versionadas —cero red, cero AST, cero arbol abierto— y de una sola gramatica: 3.14.8.
 
@@ -11,7 +12,7 @@ Todo lo que sigue sale de tres capturas versionadas —cero red, cero AST, cero 
 - `medicion_oos.json` · medido_en `2026-11-29T03:24:45+00:00` · 1 filas
 - `medicion_espina.json` · medido_en `2026-11-29T04:19:08+00:00` · 7 filas
 
-Cualquier arbol se mide con el mismo instrumento y sin red: `python3 tools/fase_py.py --sujeto mio=RUTA --escalera` publica los tres peldaños y el lector minimo de ese arbol.
+Cualquier arbol se mide con el mismo instrumento y sin red: `python3 tools/fase_py.py --sujeto mio=RUTA --escalera --ciego` publica los tres peldaños, el lector minimo de ese arbol y lo que cuesta no separar la fase.
 El alcance es resolucion Python (`sys.path`, `__init__.py`, imports relativos): un monorepo TypeScript resuelve por `exports`, `paths` y `node_modules`, asi que estas cifras no lo describen y su auditoria pide el instrumento de resolucion de paquetes.
 
 ## `rich` @ `3a109cc`
@@ -140,6 +141,24 @@ El alcance es resolucion Python (`sys.path`, `__init__.py`, imports relativos): 
 | escalera a nueve decimos de 29 aristas | `import` 45 (50,6 %) · `import+deferred` 45 (50,6 %) · anotaciones 13 (14,6 %), sobre 89 modulos |
 | residuo de anotacion | 0 destino(s) que solo ve el resolutor |
 
+## El precio del orden
+
+El lector ciego (ordena por la union de las tres fases y acumula la masa de tipo) ve por construccion TODA la masa de tipo —su conjunto contiene al de las anotaciones—, pero eso hace su cobertura un teorema y no una medida. Lo que si se mide es su factura: cuantos modulos del nucleo pide para el mismo objetivo de nueve decimos. Esa diferencia de modulos es lo que se compra al separar la fase.
+
+| sujeto | Sigma | k3 (tipo) | ciego | factor | Sigma_R | nucleo |
+|---|---|---|---|---|---|---|
+| `rich` | 39 | 10 | 34 | 3,40× | 0 | 145 |
+| `textual` | 150 | 50 | 204 | 4,08× | 18 | 576 |
+| `httpx` | 7 | 5 | 16 | 3,20× | 1 | 23 |
+| `fastapi` | 1 | 1 | 7 | 7,00× | 0 | 557 |
+| `pydantic` | 78 | 21 | 32 | 1,52× | 3 | 68 |
+| `poetry` | 102 | 25 | 48 | 1,92× | 0 | 193 |
+| `aiohttp` | 29 | 13 | 38 | 2,92× | 0 | 89 |
+
+H-P6-15 CONFIRMADA sobre 7 nucleos con espina y masa ejecutable. C1 CONFIRMADA: en los 7 sujetos medidos separar la fase abarata el objetivo; el peor, `fastapi`, pide 7 modulos sin separarla y 1 separandola. C2 CONFIRMADA: en 3 sujetos con residuo la guarda nombra a lo sumo un cuarto de la masa de tipo; el mayor, `textual`, con 18 de 150 aristas. El lector de tipo no compra menos masa: abarata la factura del lector barato —en `poetry`, de 111 a 25 modulos—. Un lector sin fase no sustituye al de tipo —ordena peor— y el residuo que aquel no ve no es lo que encarece el trabajo: el instrumento vende la direccion del refactor, no su tamano.
+
+Precios: N1 autodiagnostico: 1 sujeto(s) — fastapi (9/557); N2 auditoria estatica: 0 sujeto(s); N3 orden profunda: 6 sujeto(s) — rich (70/145), textual (50/576), httpx (5/23), pydantic (45/68), poetry (111/193), aiohttp (45/89).
+
 ## Veredictos
 
 `H-P6-11` — H-P6-11 CONFIRMADA sobre 7 nucleos con espina medible. C1 CONFIRMADA: el peor, `pydantic`, pide 8.8 % <= 20 % del nucleo. C2 CONFIRMADA: `todas >= tipo` en 7 de 7 nucleos medidos. El acoplamiento de tipo del nucleo es una espina: se cubre con un presupuesto pequeno de modulos y es mas concentrado que el grafo que lo contiene, asi que el diagnostico se convierte en una lista de ficheros y no en un porcentaje.
@@ -150,8 +169,11 @@ El alcance es resolucion Python (`sys.path`, `__init__.py`, imports relativos): 
 
 `H-P6-14` — H-P6-14 PARCIAL sobre 7 nucleos con espina y masa ejecutable. C1 EN BANDA MUERTA: 3 de 7 sujetos son INACCESIBLE en el peldaño 1 —textual, httpx, pydantic—: mas de un cuarto y hasta la mitad. C2 CONFIRMADA: el residuo de anotacion no pasa de un decimo del nucleo en 3 sujetos; el mayor, `textual`, con 18 destinos en 576 modulos. El peldaño 2 no es gratis: en `poetry` pide 121 modulos frente a 111 del peldaño 1, porque el ranking ordena por la masa que ejecuta y acumula la de tipo. Una de las dos mitades de la escalera esta resuelta y se publica sola: el peldaño que la sostiene y el que no se nombran en las clausulas.
 
+`H-P6-15` — H-P6-15 CONFIRMADA sobre 7 nucleos con espina y masa ejecutable. C1 CONFIRMADA: en los 7 sujetos medidos separar la fase abarata el objetivo; el peor, `fastapi`, pide 7 modulos sin separarla y 1 separandola. C2 CONFIRMADA: en 3 sujetos con residuo la guarda nombra a lo sumo un cuarto de la masa de tipo; el mayor, `textual`, con 18 de 150 aristas. El lector de tipo no compra menos masa: abarata la factura del lector barato —en `poetry`, de 111 a 25 modulos—. Un lector sin fase no sustituye al de tipo —ordena peor— y el residuo que aquel no ve no es lo que encarece el trabajo: el instrumento vende la direccion del refactor, no su tamano.
+
 ## Limites declarados
 
+- El lector ciego NO es un cuarto peldaño: un peldaño se lee como potencia que crece con el coste, y este lector es estrictamente peor que el de anotaciones en los siete sujetos medidos. Se publica como cota de lo que cuesta no separar la fase, con la columna de residuo al lado para que no se confunda `ve todo` con `cubre barato`.
 - La lista de la mitad es un prefijo por peso del acoplamiento entrante: nombra los modulos cuya firma rompe a mas consumidores, no los que mas importan.
 - Dos conjuntos se llaman ejecucion y no son el mismo: H-P6-12 mide la fase `import` —lo que corre al importar el modulo, con `TYPE_CHECKING` plegado a False—, y H-P6-13 mide `import + deferred`, la diferida incluida, porque el import dentro de una funcion tambien se ejecuta, solo que al llamarla. La cobertura y el presupuesto de H-P6-13 son sobre el segundo; la recuperacion y las cabezas de H-P6-12, sobre el primero. Un lector que trate las ramas de tipo como runtime mide otro universo y su lista no es esta.
 - El presupuesto de H-P6-13 ordena por `import + deferred`, la lectura mas favorable al lector barato. Con `import` solo el universo alcanzable es un subconjunto y la masa dentro no puede crecer, pero el presupuesto en modulos es funcion del orden y NO se deduce de este: lo mide H-P6-14 en el peldaño 1 y la diferencia entre peldaños es lo que compra plegar la fase diferida.
