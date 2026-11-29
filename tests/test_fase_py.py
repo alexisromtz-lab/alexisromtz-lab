@@ -19,6 +19,8 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
   · un veredicto sin nombre                     -> la refutacion nombra sujeto y clausula
   · `t` leido como escalar sin su origen        -> con el arbol de pruebas al 96 %, la cuota
                                                    mide el arnes y no el nucleo: ranking invertido
+  · una cuota de nodos leida como `sigma`       -> `sigma` es de aristas: el proxy solo acierta
+                                                   si las dos densidades de import coinciden
 """
 
 from __future__ import annotations
@@ -300,11 +302,87 @@ class Dominio(unittest.TestCase):
         self.assertTrue(f._h_p6_8([]).startswith("H-P6-8 NO_MEDIDO"))
 
 
+class Proxy(unittest.TestCase):
+    """H-P6-9: una cuota de nodos (ficheros, lineas) contra `sigma`, que es de aristas.
+
+    La identidad que sostiene el corte es exacta: `sigma = r·alpha/(r·alpha + 1 - r)` con
+    `alpha` el cociente de las dos densidades de import. Un proxy solo acierta si `alpha` = 1,
+    y el signo del error es el signo de `alpha - 1`, que no se puede fijar antes de medir.
+    """
+
+    def test_cuentas_sobre_el_universo_indexado(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = _arbol(Path(tmp), {
+                "pkg/__init__.py": "",
+                "pkg/nucleo.py": "X = 1\nY = 2\n",
+                "pkg/usa.py": "from pkg import nucleo\n",
+                "tests/test_usa.py": "from pkg import nucleo\n\n\n",
+            })
+            m = f._medir(raiz)
+        # los nodos se cuentan sobre TODOS los ficheros indexados: cierran con el total
+        self.assertEqual(m["fich_prod"] + m["fich_test"], m["ficheros"])
+        self.assertEqual((m["fich_test"], m["fich_prod"]), (1, 3))
+        self.assertEqual((m["lineas_test"], m["lineas_prod"]), (3, 3))
+        self.assertAlmostEqual(m["r_fich"], 0.25)
+        self.assertAlmostEqual(m["r_lineas"], 0.5)
+
+    def test_identidad_del_peso_con_densidades(self):
+        for fich_test, fich_prod, e_test, e_prod in ((1, 3, 1, 3), (5, 5, 1, 9), (2, 8, 6, 6)):
+            sigma = e_test / (e_test + e_prod)
+            r = fich_test / (fich_test + fich_prod)
+            alpha = (e_test / fich_test) / (e_prod / fich_prod)
+            self.assertAlmostEqual(sigma, r * alpha / (r * alpha + 1 - r), places=12)
+            self.assertEqual(sigma > r, alpha > 1)  # el signo del error es el de alpha - 1
+
+    def test_veredicto_tres_estados(self):
+        def fila(sujeto, sigma, rl, rf, **extra):
+            return dict(_fila(sujeto=sujeto, aristas=100, origen_test=round(100 * sigma),
+                              r_lineas=rl, r_fich=rf), **extra)
+
+        justas = [fila("a", 0.30, 0.28, 0.35), fila("b", 0.40, 0.36, 0.50)]
+        self.assertTrue(f._h_p6_9(justas).startswith("H-P6-9 CONFIRMADA"))
+        # C1 dentro y C2 muerta: contar ficheros predice igual de bien que contar lineas
+        self.assertIn("PARCIAL", f._h_p6_9([fila("a", 0.30, 0.28, 0.28),
+                                            fila("b", 0.40, 0.36, 0.41)]))
+        self.assertIn("C1 REFUTADA POR COTA", f._h_p6_9([fila("a", 0.30, 0.15, 0.05),
+                                                         fila("b", 0.40, 0.30, 0.05)]))
+        refutada = f._h_p6_9([fila("a", 0.30, 0.05, 0.05), fila("b", 0.40, 0.05, 0.05)])
+        self.assertTrue(refutada.startswith("H-P6-9 REFUTADA"), refutada)
+        self.assertIn("C1 REFUTADA (falsador)", refutada)
+        # cobertura baja no deja comparar dos universos: no se emite veredicto
+        self.assertIn("NO_MEDIDO EN COBERTURA",
+                      f._h_p6_9([fila("a", 0.30, 0.28, 0.35, cobertura=0.5),
+                                 fila("b", 0.40, 0.36, 0.50)]))
+        self.assertIn("NO_MEDIDO", f._h_p6_9([fila("a", 0.30, 0.28, 0.35)]))
+
+    def test_cota_contiene_el_nucleo_y_se_abre_con_sigma(self):
+        filas = [
+            dict(_fila(sujeto="poetry", aristas=1501, origen_test=869, type=403,
+                       tipo_prod=161, origen_prod=632, t_prod=0.2547)),
+            dict(_fila(sujeto="fastapi", aristas=1910, origen_test=1247, type=1,
+                       tipo_prod=1, origen_prod=663, t_prod=0.0015)),
+            dict(_fila(sujeto="sin-nucleo", aristas=10, origen_test=10, type=0,
+                       tipo_prod=0, origen_prod=0)),
+        ]
+        cotas, resumen = f.cota_rescate(filas)
+        self.assertEqual([c[0] for c in cotas], ["poetry", "fastapi"])  # sigma = 1 no acota
+        poetry, fastapi = cotas
+        self.assertLess(poetry[1], poetry[4])  # 0 < t_prod medido
+        self.assertLess(poetry[4], poetry[2])  # y por debajo del borde superior
+        # con t_test = 0 el nucleo medido cae EN el borde: la identidad, comprobada
+        self.assertAlmostEqual(fastapi[4], fastapi[2], places=6)
+        self.assertGreater(poetry[3], 0.60)
+        self.assertLess(fastapi[3], 0.01)
+        self.assertIn("`poetry`", resumen)
+        self.assertIn("`fastapi`", resumen)
+        self.assertIn("1 de 2", resumen)
+
+
 class TablaPublicada(unittest.TestCase):
     """La cifra publicada ES la corrida: si una deriva, esto falla.
 
-    Lee `medicion_fase.json` (la captura fechada) contra las dos tablas de
-    `BARRIDO.md`. Sin red y sin re-correr la cohorte: 4 KB en vez de seis clones.
+    Lee `medicion_fase.json` (la captura fechada) contra las tablas de `BARRIDO.md`.
+    Sin red y sin re-correr la cohorte: 5 KB en vez de seis clones.
     """
 
     @staticmethod
@@ -322,6 +400,11 @@ class TablaPublicada(unittest.TestCase):
     def _num(txt):
         txt = txt.replace(" ", "").replace(",", ".").strip()
         return float(txt.rstrip("%")) / (100.0 if txt.endswith("%") else 1.0)
+
+    @staticmethod
+    def _pp(txt):
+        """Una desviacion entre cuotas se publica en puntos porcentuales, no en porcentaje."""
+        return float(txt.replace(" ", "").replace(",", ".").replace("pp", "")) / 100.0
 
     def setUp(self):
         self.carga = json.loads((RAIZ / "medicion_fase.json").read_text(encoding="utf-8"))
@@ -409,6 +492,50 @@ class TablaPublicada(unittest.TestCase):
         # la cifra que cierra H-P6-7 sin copiarla: se recalcula de la captura
         poe = next(x for x in self.carga["filas"] if x["sujeto"] == "poetry")
         self.assertEqual(round(100 * poe["tipo_test"] / poe["type"]), 75)
+
+    def test_9_proxy_publicado_igual_a_la_medida(self):
+        filas = self._tabla("| sujeto | sigma | r_lineas | r_fich | d_lineas | d_fich |")
+        self.assertEqual([f[0] for f in filas], [x["sujeto"] for x in self.carga["filas"]])
+        for celda, medido in zip(filas, self.carga["filas"]):
+            self.assertEqual(medido["fich_prod"] + medido["fich_test"], medido["ficheros"], celda[0])
+            sigma = medido["origen_test"] / medido["aristas"]
+            r_lineas = medido["lineas_test"] / (medido["lineas_test"] + medido["lineas_prod"])
+            self.assertAlmostEqual(self._num(celda[1]), sigma, delta=6e-4, msg=celda[0])
+            self.assertAlmostEqual(self._num(celda[2]), r_lineas, delta=6e-4, msg=celda[0])
+            self.assertAlmostEqual(self._num(celda[3]), medido["fich_test"] / medido["ficheros"],
+                                   delta=6e-4, msg=celda[0])
+            self.assertAlmostEqual(self._pp(celda[4]), abs(sigma - r_lineas), delta=6e-4, msg=celda[0])
+            self.assertAlmostEqual(self._pp(celda[5]), abs(sigma - medido["r_fich"]), delta=6e-4,
+                                   msg=celda[0])
+
+    def test_10_veredicto_anchos_y_densidades_salen_de_la_captura(self):
+        veredicto = f._h_p6_9(self.carga["filas"])
+        self.assertTrue(veredicto.startswith("H-P6-9 PARCIAL"), veredicto)
+        self.assertIn("C1 REFUTADA (falsador)", veredicto)
+        self.assertIn("C2 CONFIRMADA", veredicto)
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        self.assertIn("H-P6-9", pagina)
+        cotas, resumen = f.cota_rescate(self.carga["filas"])
+        for sujeto, lo, hi, _, medido in cotas:
+            self.assertLessEqual(lo, medido, sujeto)
+            self.assertLessEqual(medido, hi + 1e-12, sujeto)
+        angosta = min(cotas, key=lambda c: c[3])
+        ancha = max(cotas, key=lambda c: c[3])
+        self.assertEqual((angosta[0], ancha[0]), ("fastapi", "poetry"))
+        for c in (angosta, ancha):  # los anchos citados en la pagina no se teclean
+            self.assertIn(f"{c[3]:.4f}".replace(".", ","), pagina)
+        self.assertEqual(sum(c[3] <= 0.05 for c in cotas), 1)
+        self.assertIn("1 of 6", pagina)
+        # las densidades que explican la fila peor medida, recalculadas de la captura
+        httpx = next(x for x in self.carga["filas"] if x["sujeto"] == "httpx")
+        d_test = httpx["origen_test"] / httpx["fich_test"]
+        d_prod = httpx["origen_prod"] / httpx["fich_prod"]
+        for cifra in (d_test, d_prod, d_test / d_prod):
+            self.assertIn(f"{cifra:.2f}".replace(".", ","), pagina)
+        pyd = next(x for x in self.carga["filas"] if x["sujeto"] == "pydantic")
+        alfa_lineas = (pyd["origen_test"] / pyd["lineas_test"]) / (
+            pyd["origen_prod"] / pyd["lineas_prod"])
+        self.assertIn(f"{alfa_lineas:.3f}".replace(".", ","), pagina)
 
 
 if __name__ == "__main__":

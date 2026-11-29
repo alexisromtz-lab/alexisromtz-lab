@@ -561,6 +561,91 @@ helper would be counted as test code. Both are properties of the definition and 
 instrument where a reader can change them.
 
 
+### The weight has a cheap proxy only where two densities agree (`H-P6-9`)
+
+`sigma` is an edge share, so it needs the graph. Every tool that walks a tree can count files and
+lines before it parses anything, and a scanner that could read `sigma` off those counts would know
+from a listing whether the `t` it is about to report is about code or about tests. `H-P6-9` asks
+whether that substitution exists, and it answers with an identity rather than a band.
+
+Both proxies are node shares, exact by construction because the file set is split by the same route
+rule that splits the edges, and counted over the indexed universe — the files the parser cannot read
+included — so production plus tests sums to the total in every subject. The edge side is the parsed
+subset instead, which is the gap declared below. Lines are counted as `\n` over the bytes already in
+memory for `ast.parse`, so the second proxy costs no second read.
+
+Write `e_test`, `e_prod` for the edges sent from each side, `n_test`, `n_prod` for the counted nodes,
+`r = n_test / (n_test + n_prod)` and `alpha` for the ratio of the two internal import densities:
+
+> `alpha = (e_test / n_test) / (e_prod / n_prod)`, so `sigma = r·alpha / (r·alpha + 1 − r)`
+
+The proxy is therefore not approximately the weight: it *is* the weight up to `alpha`, and it is exact
+if and only if the two densities are equal. Two consequences follow and both are measured, not
+assumed. The deviation `sigma − r` vanishes with `alpha − 1`, so its **sign is the sign of `alpha − 1`**
+and cannot be fixed in advance: under the file count `alpha` runs from 0,25 (`httpx`) to 1,55
+(`fastapi`) and the six subjects split four under and two over; under the line count it runs from 0,40
+to 5,95 and `rich` and `textual` cross to the over side. A clause on the direction of the error would
+have been a guess about `alpha`, which is the very unknown the proxy was invented to avoid, and it was
+dropped before the run.
+
+Bands sealed before the cohort was touched. `C1`: `|sigma − r_lineas| ≤ 0,10` in every measurable
+subject, falsifier `> 0,20`, dead band `(0,10; 0,20]`. `C2`: `max|sigma − r_lineas| ≤ max|sigma −
+r_fich| − 0,02` over the cohort, falsifier `≥`, dead band `[max_fich − 0,02; max_fich)`.
+
+| sujeto | sigma | r_lineas | r_fich | d_lineas | d_fich |
+|---|---|---|---|---|---|
+| `rich` | 24,8 % | 21,7 % | 31,6 % | 3,1 pp | 6,8 pp |
+| `textual` | 35,8 % | 33,1 % | 41,6 % | 2,7 pp | 5,8 pp |
+| `httpx` | 29,0 % | 50,3 % | 61,7 % | 21,2 pp | 32,6 pp |
+| `fastapi` | 65,3 % | 73,6 % | 54,8 % | 8,3 pp | 10,5 pp |
+| `pydantic` | 96,0 % | 80,0 % | 97,9 % | 16,0 pp | 1,9 pp |
+| `poetry` | 57,9 % | 67,0 % | 57,3 % | 9,1 pp | 0,6 pp |
+
+**`H-P6-9` is PARCIAL: the clauses do not fall together, and one of them is decided by a single
+subject.** `C1` is REFUTADA by its own falsifier — `httpx` deviates 21,2 points on the line share
+against a 20-point falsifier, with `pydantic` at 16,0 inside the dead band — and the identity says why:
+`httpx` tests hold 61,7 % of the files and 50,3 % of the lines but send 29,0 % of the edges, because a
+file under `tests/` averages 0,97 internal imports against 3,83 for a source file, `alpha` = 0,25.
+`C2` is CONFIRMADA: the worst line deviation is 21,2 points against 32,6 for the file count, an
+11,4-point improvement. It is confirmed by one subject's arithmetic, though, and that belongs next to
+the verdict: drop `httpx` and the maxima are 16,0 for lines and 10,5 for files, so the file count wins.
+A clause carried by the outlier it was sealed before is still carried by an outlier, and it is
+published with that sentence attached or not at all.
+
+What the cut does establish needed no band: **`sigma` reads the densities of the graph, not the sizes
+of the tree**, so no count of nodes recovers it. The closest a free proxy comes over these six
+subjects is 0,6 points — `poetry`, whose `alpha` over files is 1,02, which is the coincidence `C1`
+hoped for and did not get — and the worst is 32,6. For a tool the proxy is a post-hoc consistency
+check, never a substitute: a subject whose file share sits more than 20 points from its `sigma` has an
+unusual density ratio and deserves a look, and the number is not published anywhere as the weight.
+
+Two limits of the proxies, in the instrument where they can be changed. Lines are not statements — a
+docstring-heavy test file raises `r_lineas` without carrying an edge, which is `pydantic` at 0,523 over
+files and 5,952 over lines on the same tree. And the node counts include the files the parser could
+not read while the edges cannot, a gap of 0 files at 3.14.8 that is printed with the run and would
+have to be read as a correction on any other interpreter.
+
+### What the pair `(t, sigma)` leaves of the core share
+
+The mixture can be solved for the core share, and the solution is not a number but an interval,
+because `t_test` is not one of the two published quantities:
+
+> `t_prod ∈ [ max(0, (t − sigma) / (1 − sigma)), min(1, t / (1 − sigma)) ]`
+
+Its width is what a reader of a published pair is entitled to, and it is not decoration: 0,0015 in
+`fastapi` — `t` = 0,05 % under `sigma` = 65,3 %, so the pair pins the core at the sixth decimal —
+against 0,6377 in `poetry`, where `sigma` = 57,9 % over a `t` of 26,9 % leaves the pair consistent
+with a core share anywhere from 0 to 63,8 %. With a 5-point tolerance the pair determines the core in
+1 of 6 subjects. The six measured `t_prod` fall inside their intervals, which checks the identity
+against the run rather than asserting it.
+
+The instrument has no use for this — it holds the edges, so `t_prod` is free — and the export is not
+that a scanner should compute intervals. It is a rule about publication: **`(t, sigma)` is the minimum
+form in which this measurement can be published, and where the width is large the pair is not a
+reading of the core.** The reason is already on the page: the same `t` ordered the six subjects one
+way and `t_prod` another (`H-P6-8`), and a reader holding `t` alone cannot tell which of the two they
+are looking at until they know the width.
+
 ### Declared limits, each with its reader Resolution coverage is read as the ratio it is — `1 −
 sin_resolver / aristas` — and not printed, because a ratio copied next to its own two addends is the
 figure that goes stale first: it exiled `poetry` at 0,798 on a page whose table already carried the
@@ -595,10 +680,10 @@ Reproduce, at the commits above, pinned inside the tool:
 ```bash
 git clone -q --depth 1 https://github.com/alexisromtz-lab/alexisromtz-lab /tmp/vin && \
 python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones \
-  --t-por-origen --por-destino
+  --t-por-origen --por-destino --proxy-sigma
 ```
 
-Both tables above are read from one dated capture rather than retyped, which is what keeps a row from
+Every table above is read from one dated capture rather than retyped, which is what keeps a row from
 drifting away from its instrument: `--captura medicion_fase.json` writes the six rows with the
 timestamp, the interpreter and the argv that produced them, and `tests/test_fase_py.py` fails when a
 number here and a number there disagree. A reader who trusts neither can read the JSON and skip both.
