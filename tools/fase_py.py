@@ -70,6 +70,12 @@ Cota que (t, sigma) deja sobre `t_prod` sin medir el dominio: es algebra, no med
 [ max(0, (t - sigma)/(1 - sigma)), min(1, t/(1 - sigma)) ], y el ancho de ese intervalo es
 lo unico que la pareja aporta sobre el nucleo. Con `sigma = 0` colapsa en `t` (exacto).
 
+Fuera de muestra (H-P6-10). La cohorte de seis es el material publicado: cambiar su tamano
+moveria cada tabla ya citada y el veredicto de H-P6-9, que es una funcion de la cohorte. El
+septimo sujeto se mide aparte, con su pin fijado ANTES de clonar (`OOS`) y en su propia
+captura, y el veredicto se lee contra la captura de la cohorte —nunca contra el arbol
+abierto—. Sus tres clausulas van selladas aqui antes de que exista el dato.
+
 Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
 `TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
 ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
@@ -120,6 +126,16 @@ SUJETOS = [
     {"etiqueta": "poetry", "repo": "https://github.com/python-poetry/poetry",
      "pin": "3cc663a738522c90dc2b50fcadc74e39ada4b73a"},
 ]
+
+# Septimo sujeto, FUERA DE MUESTRA (H-P6-10). No entra en SUJETOS: la cohorte de seis es
+# el material ya publicado, y una septima fila moveria cada tabla citada. Su pin se fija
+# antes de clonar —un sujeto elegido despues de ver su numero no es una muestra— y su
+# captura es propia, para que el turno siguiente responda sin red y sin AST.
+OOS = {
+    "etiqueta": "aiohttp",
+    "repo": "https://github.com/aio-libs/aiohttp",
+    "pin": "34cd9bed988cebc11d3b5e541d9bd616c4e69d16",
+}
 
 CLASES = ("import", "deferred", "type")
 
@@ -926,6 +942,222 @@ def cota_rescate(filas, tolerancia: float = 0.05):
     return cotas, resumen
 
 
+def _sigma(f):
+    """Cuota de ARISTAS nacidas en pruebas; `None` si el sujeto no tiene aristas."""
+    aristas = f.get("aristas") or 0
+    return f["origen_test"] / aristas if aristas else None
+
+
+def _t_prod(f):
+    """`t` restringido al nucleo: tipo_prod/origen_prod."""
+    prod, origen = f.get("tipo_prod"), f.get("origen_prod") or 0
+    return prod / origen if prod is not None and origen else None
+
+
+def _alpha(f):
+    """Razon de densidades internas: importaciones por fichero de prueba sobre nucleo.
+
+    Es el unico operador que separa la cuota de aristas `sigma` de la cuota de nodos
+    `r_fich`, y el que decide el signo de la resta publicada en H-P6-9: contar ficheros
+    predice el peso de la mezcla exactamente cuando `alpha = 1`, y se equivoca hacia
+    arriba (sigma > r) cuando `alpha > 1`.
+    """
+    e_test, n_test = f.get("origen_test") or 0, f.get("fich_test") or 0
+    e_prod, n_prod = f.get("origen_prod") or 0, f.get("fich_prod") or 0
+    if not n_test or not n_prod or not e_prod:
+        return None
+    return (e_test / n_test) / (e_prod / n_prod)
+
+
+def _ancho(f):
+    """Ancho del intervalo que (t, sigma) deja sobre `t_prod`; `None` si sigma >= 1."""
+    aristas = f.get("aristas") or 0
+    sigma = _sigma(f)
+    if not aristas or sigma is None or f.get("type") is None or sigma >= 1.0:
+        return None
+    t = f["type"] / aristas
+    lo = max(0.0, (t - sigma) / (1.0 - sigma))
+    hi = min(1.0, t / (1.0 - sigma))
+    return hi - lo
+
+
+def _d4(x):
+    return "—" if x is None else f"{x:.4f}"
+
+
+def tabla_oos(f) -> str:
+    """La fila del septimo sujeto con las tres cuotas que la vuelven interpretable.
+
+    `alpha` va junto a `sigma` y `r_fich` porque es el operador que convierte una cuota
+    de nodos en cuota de aristas: sin el, la resta entre las dos no significa nada.
+    """
+    cab = "| sujeto | commit | aristas | tipo | sigma | r_fich | alpha | t | t_prod | ancho |"
+    sep = "|---" * 10 + "|"
+    aristas = f.get("aristas") or 0
+    t = f["type"] / aristas if aristas and f.get("type") is not None else None
+    cuerpo = (
+        f"| `{f['sujeto']}` | `{f.get('commit') or '—'}` | {aristas} | {f.get('type') or 0}"
+        f" | {_pct(_sigma(f))} | {_pct(f.get('r_fich'))} | {_d4(_alpha(f))}"
+        f" | {_pct(t)} | {_pct(_t_prod(f))} | {_d4(_ancho(f))} |"
+    )
+    return "\n".join([cab, sep, cuerpo])
+
+
+def _h_p6_10(cohorte, oos) -> str:
+    """Veredicto de H-P6-10: las leyes de H-P6-8 y H-P6-9 sobre un septimo sujeto NO visto.
+
+    Pre-registro, sellado ANTES de clonar el septimo arbol (su pin vive en `OOS`):
+
+    C1 (signo):  sigma < r_fich — los tests importan el arbol con menos densidad que el
+                 nucleo, es decir `alpha < 1`. Sostuvo en 4 de 6 sujetos de la cohorte.
+                 Falsador: sigma - r_fich > 1,0 pp. Banda muerta (0; 1,0] pp: ahi no se
+                 lee un signo, se lee un empate de densidades.
+    C2 (ancho):  ancho de la cota sobre `t_prod` > 0,05, o sea que la pareja (t, sigma) NO
+                 determina el nucleo y hay que medir el dominio. Sostuvo en 5 de 6.
+                 Falsador: ancho < 0,04. Banda muerta [0,04; 0,05].
+    C3 (rango):  el septimo sujeto ocupa un puesto distinto al ordenar la cohorte de siete
+                 por `t` y por `t_prod`: la no inyectividad de H-P6-8 no seria un accidente
+                 de `poetry` y `pydantic`. Falsador: mismo puesto. Los empates se rompen
+                 por nombre, asi que un empate no se lee como inversion.
+
+    Un septimo sujeto con ficheros ilegibles o cobertura < 0,9 no entra: sus cuotas de
+    aristas y de nodos se medirian sobre universos distintos y la resta no compararia nada.
+    """
+    nombre = oos.get("sujeto") or OOS["etiqueta"]
+    if oos.get("fallos_parse") or (oos.get("cobertura") or 0) < 0.9:
+        return (
+            f"H-P6-10 NO_MEDIDO EN COBERTURA (`{nombre}`): la cuota de aristas y la de nodos"
+            " no se medirian sobre el mismo universo. No se emite veredicto."
+        )
+    if len(cohorte) < 2:
+        return (
+            "H-P6-10 NO_MEDIDO: un puesto sobre menos de tres sujetos no es una inversion,"
+            " y una clausula sobre uno solo es una fila, no una ley."
+        )
+    sigma, rf, alpha = _sigma(oos), oos.get("r_fich"), _alpha(oos)
+    if sigma is None or rf is None:
+        return f"H-P6-10 NO_MEDIDO: `{nombre}` no trae sigma o r_fich."
+    d = sigma - rf
+    signo = "alpha=" + _d4(alpha)
+    if d > 0.01:
+        clausulas = [f"C1 REFUTADA (falsador): sigma-r_fich={_pp(d)} > 1,0 pp ({signo})"]
+    elif d > 0:
+        clausulas = [f"C1 REFUTADA POR COTA: sigma-r_fich={_pp(d)} en (0; 1,0] pp ({signo})"]
+    else:
+        clausulas = [f"C1 CONFIRMADA: sigma-r_fich={_pp(d)} <= 0 ({signo})"]
+    ancho = _ancho(oos)
+    if ancho is None:
+        clausulas.append("C2 NO_MEDIDA: sigma >= 1 deja al sujeto sin nucleo que acotar")
+    elif ancho < 0.04:
+        clausulas.append(f"C2 REFUTADA (falsador): ancho={ancho:.4f} < 0,04")
+    elif ancho <= 0.05:
+        clausulas.append(f"C2 REFUTADA POR COTA: ancho={ancho:.4f} en [0,04; 0,05]")
+    else:
+        clausulas.append(f"C2 CONFIRMADA: ancho={ancho:.4f} > 0,05")
+
+    siete = list(cohorte) + [oos]
+
+    def _puesto(clave):
+        orden = sorted(
+            siete,
+            key=lambda f: (-(clave(f) if clave(f) is not None else -1.0), f["sujeto"]),
+        )
+        return {f["sujeto"]: i + 1 for i, f in enumerate(orden)}
+
+    def _t(f):
+        aristas = f.get("aristas") or 0
+        return f["type"] / aristas if aristas and f.get("type") is not None else None
+
+    por_t = _puesto(_t).get(nombre)
+    por_prod = _puesto(_t_prod).get(nombre)
+    if por_t != por_prod:
+        clausulas.append(
+            f"C3 CONFIRMADA: puesto {por_t} por `t` y {por_prod} por `t_prod`"
+            f" en la cohorte de {len(siete)}"
+        )
+    else:
+        clausulas.append(f"C3 REFUTADA (falsador): mismo puesto {por_t} en los dos ordenes")
+
+    estados = [c.split()[1].rstrip(":") for c in clausulas]
+    n_ok, n_med = estados.count("CONFIRMADA"), sum(e != "NO_MEDIDA" for e in estados)
+    if n_med and n_ok == n_med:
+        cabeza = "H-P6-10 CONFIRMADA"
+        cola = (
+            " Las leyes de la cohorte se sostienen en un arbol que no participo en formarlas:"
+            " el portafolio puede citar (t, sigma) fuera de sus seis sujetos."
+        )
+    elif not n_ok:
+        cabeza = "H-P6-10 REFUTADA"
+        cola = (
+            " Ninguna clausula se sostiene fuera de muestra: la cohorte de seis era el"
+            " alcance del instrumento, no una ley sobre el lenguaje."
+        )
+    else:
+        cabeza = "H-P6-10 PARCIAL"
+        cola = (
+            " Las clausulas no caen juntas fuera de muestra: se publica cada una con su"
+            " banda y el alcance de la cohorte se declara con ella."
+        )
+    return (
+        f"{cabeza} sobre 1 sujeto fuera de muestra (`{nombre}`)"
+        f" contra una cohorte de {len(cohorte)}. " + ". ".join(clausulas) + f".{cola}"
+    )
+
+
+def _correr_oos(captura: pathlib.Path, cache) -> int:
+    """Mide el septimo sujeto una vez y lo deja en `medicion_oos.json` junto a la cohorte.
+
+    La captura se lee antes de clonar: si ya hay una fila del mismo pin, el turno siguiente
+    emite el veredicto sin red y sin AST. Un pin que cambio invalida la fila anterior.
+    """
+    if not captura.is_file():
+        print(f"cohorte NO_MEDIDA: no existe {captura}", file=sys.stderr)
+        return 2
+    cohorte = json.loads(captura.read_text(encoding="utf-8")).get("filas", [])
+    destino = captura.parent / "medicion_oos.json"
+    fila_oos = None
+    if destino.is_file():
+        for f in json.loads(destino.read_text(encoding="utf-8")).get("filas", []):
+            if (f.get("sujeto") == OOS["etiqueta"]
+                    and str(f.get("commit") or "").startswith(OOS["pin"][:7])):
+                fila_oos = f
+    if fila_oos is None:
+        base = pathlib.Path(cache) if cache else pathlib.Path(tempfile.mkdtemp())
+        base.mkdir(parents=True, exist_ok=True)
+        temporal = None if cache else base
+        try:
+            raiz = base / OOS["etiqueta"]
+            sha, nota = _clonar(OOS["repo"], raiz, OOS["pin"])
+            if sha is None:
+                print(f"{OOS['etiqueta']}: NO_MEDIDO ({nota})", file=sys.stderr)
+                return 5
+            fila_oos = fila(OOS["etiqueta"], _medir(raiz), sha, nota)
+            gramatica = "%d.%d.%d" % sys.version_info[:3]
+            destino.write_text(
+                json.dumps(
+                    {
+                        "medido_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "comando": " ".join(
+                            ["python" + gramatica.rsplit(".", 1)[0]] + sys.argv
+                        ),
+                        "gramatica": gramatica,
+                        "filas": [fila_oos],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        finally:
+            if temporal is not None:
+                shutil.rmtree(temporal, ignore_errors=True)
+    print(tabla_oos(fila_oos))
+    print()
+    print(_h_p6_10(cohorte, fila_oos))
+    return 0
+
+
 def _sha(destino: pathlib.Path):
     r = subprocess.run(
         ["git", "-C", str(destino), "rev-parse", "--short", "HEAD"],
@@ -1167,6 +1399,41 @@ def self_test() -> int:
         ok.append(("cota-sigma-cero", (cotas[1][1], cotas[1][2], cotas[1][3]) == (0.2, 0.2, 0.0)))
         ok.append(("cota-resumen", "1 de 2" in resumen and "`x`" in resumen))
 
+        # H-P6-10: el septimo sujeto se juega contra una cohorte, no contra si mismo. Las
+        # filas sinteticas fijan `t` y `t_prod` derivandolos de las cuotas, y el puesto se
+        # calcula sobre la cohorte de siete: un empate de nombre no es una inversion.
+        def fo(sujeto, sigma, rf, t, tprod, aristas=200, **extra):
+            origen_test = int(round(sigma * aristas))
+            origen_prod = aristas - origen_test
+            base = {"sujeto": sujeto, "aristas": aristas, "origen_test": origen_test,
+                    "origen_prod": origen_prod, "r_fich": rf, "fich_test": 10,
+                    "fich_prod": 30, "type": int(round(t * aristas)),
+                    "tipo_prod": int(round(tprod * origen_prod)),
+                    "cobertura": 1.0, "fallos_parse": [], "commit": OOS["pin"][:7]}
+            base.update(extra)
+            return base
+
+        co6 = [fo("a", 0.10, 0.20, 0.10, 0.10), fo("b", 0.10, 0.20, 0.50, 0.50)]
+        conf = fo("z", 0.10, 0.20, 0.30, 0.70)
+        ok.append(("hp610-confirma", _h_p6_10(co6, conf).startswith("H-P6-10 CONFIRMADA")))
+        ok.append(("hp610-c1-falsador", "C1 REFUTADA (falsador)"
+                   in _h_p6_10(co6, fo("z", 0.30, 0.20, 0.30, 0.70))))
+        ok.append(("hp610-c1-banda", "C1 REFUTADA POR COTA"
+                   in _h_p6_10(co6, fo("z", 0.205, 0.20, 0.30, 0.70))))
+        ok.append(("hp610-c2-falsador", "C2 REFUTADA (falsador)"
+                   in _h_p6_10(co6, fo("z", 0.0, 0.20, 0.90, 0.90))))
+        ok.append(("hp610-c3-falsador", "C3 REFUTADA (falsador)"
+                   in _h_p6_10(co6, fo("z", 0.10, 0.20, 0.30, 0.30))))
+        ok.append(("hp610-cobertura", _h_p6_10(
+            co6, fo("z", 0.1, 0.2, 0.3, 0.7, fallos_parse=["x"])).startswith(
+                "H-P6-10 NO_MEDIDO EN COBERTURA")))
+        ok.append(("hp610-cohorte-corta", _h_p6_10(
+            [fo("a", 0.1, 0.2, 0.1, 0.1)], conf).startswith("H-P6-10 NO_MEDIDO:")))
+        ok.append(("hp610-tabla-columnas",
+                   {len(t.split("|")) for t in tabla_oos(conf).splitlines()} == {12}))
+        ok.append(("hp610-alpha", abs(_alpha(conf) - (0.10 / 10) / (0.90 / 30)) < 1e-12))
+        ok.append(("hp610-ancho", abs(_ancho(conf) - (1 / 3 - 2 / 9)) < 1e-12))
+
         # Direccion peligrosa: un prefijo ausente es OTRA distribucion (externo); una
         # hoja ausente bajo un prefijo vivo es un fallo del indice y se publica. La
         # segunda se pregunta al DISCO: un fichero podado existe, y absolverlo seria
@@ -1277,10 +1544,15 @@ def main() -> int:
                     help="parte el dominio en productivo y prueba (H-P6-8)")
     ap.add_argument("--proxy-sigma", action="store_true",
                     help="predice el peso sigma por recuento y acota t_prod (H-P6-9)")
+    ap.add_argument("--h-p6-10", default=None, metavar="CAPTURA",
+                    help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+
+    if args.h_p6_10:
+        return _correr_oos(pathlib.Path(args.h_p6_10), args.cache)
 
     objetivo = []
     temporal = None
