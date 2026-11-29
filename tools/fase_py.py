@@ -76,6 +76,14 @@ septimo sujeto se mide aparte, con su pin fijado ANTES de clonar (`OOS`) y en su
 captura, y el veredicto se lee contra la captura de la cohorte —nunca contra el arbol
 abierto—. Sus tres clausulas van selladas aqui antes de que exista el dato.
 
+Espina del nucleo (H-P6-11). `t` dice cuanta masa de tipo hay; `sigma` dice de que lado
+del arbol nace; ninguna de las dos dice EN CUANTOS MODULOS aterriza, que es lo unico que
+un lector puede intervenir. La espina es el reparto de las aristas productivo -> productivo
+por modulo destino, y se publica como el numero minimo de modulos que cubren la mitad de
+esa masa. Dos clausulas selladas antes de medir: que ese numero quepa en el 20 % del nucleo
+(presupuesto de remediacion) y que cubrir la mitad del acoplamiento TOTAL no pida menos
+modulos que cubrir la mitad del de TIPO (especificidad: el tipo es una espina, no una niebla).
+
 Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
 `TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
 ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
@@ -434,9 +442,15 @@ def _medir(raiz: pathlib.Path) -> dict:
     # contra una cuota de aristas compara dos universos con la misma raiz declarada.
     fich = {"prod": 0, "test": 0}
     lineas = {"prod": 0, "test": 0}
+    # Espina del nucleo (H-P6-11): ocurrencias de una arista cuyo ORIGEN y cuyo DESTINO
+    # estan los dos en el arbol productivo. Las pruebas importan tipos del nucleo con
+    # profusion y por eso no entran: contarlas mide el arnes, no el acoplamiento que un
+    # cliente tendria que blindar.
+    espina: dict[str, dict[str, int]] = {c: {} for c in CLASES}
+    dominio = {n: ("test" if _es_test(modulos[n], raiz) else "prod") for n in modulos}
     for nombre in sorted(modulos):
         ruta = modulos[nombre]
-        clase_dominio = "test" if _es_test(ruta, raiz) else "prod"
+        clase_dominio = dominio[nombre]
         datos = ruta.read_bytes()
         fich[clase_dominio] += 1
         lineas[clase_dominio] += datos.count(b"\n")
@@ -453,6 +467,9 @@ def _medir(raiz: pathlib.Path) -> dict:
             cuenta[c] += lector.cuenta[c]
             for d, n in lector.destinos[c].items():
                 destinos[c][d] = destinos[c].get(d, 0) + n
+            for d, n in lector.destinos[c].items():
+                if clase_dominio == "prod" and dominio.get(d) == "prod":
+                    espina[c][d] = espina[c].get(d, 0) + n
             for d in lector.aristas[c]:
                 if d != nombre:
                     aristas[c].add((nombre, d))
@@ -517,6 +534,7 @@ def _medir(raiz: pathlib.Path) -> dict:
             round(sum(n for _, n in ranking[:3]) / cuenta["type"], 4) if cuenta["type"] else None
         ),
         "t_ranking": ranking[:3],
+        "espina": {c: espina[c] for c in CLASES},
         "ciclos_todas": len(c_todas),
         "modulos_todas": sum(len(c) for c in c_todas),
         "ciclos_import": len(c_import),
@@ -1158,6 +1176,198 @@ def _correr_oos(captura: pathlib.Path, cache) -> int:
     return 0
 
 
+def _masa_espina(f, clase=None) -> dict:
+    """Peso por modulo DESTINO del acoplamiento dentro del nucleo; `clase=None` suma fases."""
+    esp = f.get("espina") or {}
+    acumulado: dict[str, int] = {}
+    for c in (CLASES if clase is None else (clase,)):
+        for d, n in (esp.get(c) or {}).items():
+            acumulado[d] = acumulado.get(d, 0) + n
+    return acumulado
+
+
+def _cubre(conteos, fraccion: float = 0.5):
+    """Modulos minimos que cubren `fraccion` de la masa; `None` si no hay masa.
+
+    Voraz por peso descendente, que en un problema de cobertura de UNA dimension es
+    exacto: para cubrir `fraccion` con `k` modulos hay que tomar los `k` mas pesados.
+    Se compara contra la masa total y no contra un porcentaje redondeado: la mitad de un
+    entero es exacta y una celda de la tabla no debe decidir un empate.
+    """
+    total = sum(conteos)
+    if not total:
+        return None
+    meta, acumulado = fraccion * total, 0
+    for k, n in enumerate(sorted(conteos, reverse=True), 1):
+        acumulado += n
+        if acumulado >= meta - 1e-12:
+            return k
+    return len(conteos)
+
+
+def tabla_espina(filas) -> str:
+    """El reparto del acoplamiento del nucleo por modulo destino (H-P6-11).
+
+    `destinos` es el soporte: cuantos modulos del nucleo reciben al menos una arista de
+    tipo. `mitad` es el numero minimo de modulos que cubren la mitad de esa masa, y
+    `mitad/nucleo` lo pone en el unico denominador que un cliente puede comprar: su arbol.
+    """
+    cab = ("| sujeto | nucleo | destinos | tipo | mitad | mitad/nucleo"
+           " | todas | todas/nucleo |")
+    sep = "|---" * 8 + "|"
+    lineas = [cab, sep]
+    for f in filas:
+        v_prod = f.get("fich_prod") or 0
+        tipo = _masa_espina(f, "type")
+        todas = _masa_espina(f)
+        k_tipo, k_todas = _cubre(list(tipo.values())), _cubre(list(todas.values()))
+        razon = _pct(k_tipo / v_prod) if k_tipo and v_prod else "—"
+        razon_t = _pct(k_todas / v_prod) if k_todas and v_prod else "—"
+        lineas.append(
+            f"| `{f['sujeto']}` | {v_prod} | {len(tipo)} | {sum(tipo.values())}"
+            f" | {k_tipo if k_tipo else '—'} | {razon}"
+            f" | {k_todas if k_todas else '—'} | {razon_t} |"
+        )
+    return "\n".join(lineas)
+
+
+def _h_p6_11(filas) -> str:
+    """Veredicto de H-P6-11: la forma del acoplamiento del nucleo, sellado antes de medirla.
+
+    C1 (presupuesto): la mitad de la masa de tipo del nucleo se cubre con el 20 % de sus
+        modulos o menos, en TODOS los sujetos medidos. Una cola pesada pone la mitad de la
+        masa en pocos por ciento, asi que 0,20 es un techo generoso y no una apuesta.
+        Falsador: algun sujeto por encima de 0,40 — ahi hay que tocar casi la mitad del
+        nucleo para cubrir la mitad de su acoplamiento, y el diagnostico no es accionable.
+        Banda muerta (0,20; 0,40].
+    C2 (especificidad): cubrir la mitad del acoplamiento TOTAL no pide menos modulos que
+        cubrir la mitad del de TIPO, en cada sujeto. El tipo converge en modulos-contrato
+        (modelos, protocolos, `__init__`); el acoplamiento total se reparte porque cada
+        modulo importa a sus hermanos. Falsador: `todas < tipo` en algun sujeto — el tipo
+        seria mas difuso que el grafo que lo contiene, y no habria espina que blindar.
+
+    Las dos clausulas son por sujeto y no sobre un maximo de la cohorte: H-P6-10 midio que
+    un maximo esconde inversiones de 20 pp entre sujetos. Un sujeto sin masa de tipo en su
+    nucleo no entra —no tiene espina que medir— y se nombra en el veredicto.
+    """
+    medidos, excluidos = [], []
+    for f in filas:
+        v_prod = f.get("fich_prod") or 0
+        tipo = _masa_espina(f, "type")
+        todas = _masa_espina(f)
+        if f.get("fallos_parse") or (f.get("cobertura") or 0) < 0.9:
+            excluidos.append(f["sujeto"] + " (cobertura)")
+            continue
+        if not v_prod or not tipo or not todas:
+            excluidos.append(f["sujeto"] + " (sin espina)")
+            continue
+        medidos.append((f["sujeto"], _cubre(list(tipo.values())) / v_prod,
+                        _cubre(list(tipo.values())), _cubre(list(todas.values()))))
+    if len(medidos) < 3:
+        return ("H-P6-11 NO_MEDIDO: la concentracion sobre menos de tres sujetos es una"
+                " anecdota; hacen falta al menos tres nucleos con espina medible.")
+    peor = max(medidos, key=lambda m: (m[1], m[0]))
+    if peor[1] > 0.40:
+        c1 = f"C1 REFUTADA (falsador): `{peor[0]}` pide {_pct(peor[1])} > 40 % del nucleo"
+    elif peor[1] > 0.20:
+        c1 = f"C1 REFUTADA POR COTA: `{peor[0]}` pide {_pct(peor[1])} en (20; 40] %"
+    else:
+        c1 = f"C1 CONFIRMADA: el peor, `{peor[0]}`, pide {_pct(peor[1])} <= 20 % del nucleo"
+    difusos = [(m[0], m[2], m[3]) for m in medidos if m[3] < m[2]]
+    if difusos:
+        nombre, k_tipo, k_todas = difusos[0]
+        c2 = (f"C2 REFUTADA (falsador): en `{nombre}` el tipo pide {k_tipo} modulos y el"
+              f" acoplamiento total {k_todas}: el tipo es mas difuso que su grafo")
+    else:
+        c2 = (f"C2 CONFIRMADA: `todas >= tipo` en {len(medidos)} de {len(medidos)}"
+              " nucleos medidos")
+    clausulas = [c1, c2]
+    estados = [c.split()[1].rstrip(":") for c in clausulas]
+    n_ok = estados.count("CONFIRMADA")
+    cola = f" Fuera de la medicion: {', '.join(excluidos)}." if excluidos else ""
+    if n_ok == len(estados):
+        cabeza = "H-P6-11 CONFIRMADA"
+        cuerpo = (" El acoplamiento de tipo del nucleo es una espina: se cubre con un"
+                  " presupuesto pequeno de modulos y es mas concentrado que el grafo que"
+                  " lo contiene, asi que el diagnostico se convierte en una lista de"
+                  " ficheros y no en un porcentaje.")
+    elif not n_ok:
+        cabeza = "H-P6-11 REFUTADA"
+        cuerpo = (" El acoplamiento del nucleo no tiene forma accionable: se publica el"
+                  " reparto medido y no se promete una intervencion dirigida.")
+    else:
+        cabeza = "H-P6-11 PARCIAL"
+        cuerpo = (" Las dos clausulas no caen juntas: una espina barata que no es mas"
+                  " concentrada que el grafo no autoriza a vender remediacion dirigida.")
+    return (f"{cabeza} sobre {len(medidos)} nucleos con espina medible. "
+            + ". ".join(clausulas) + f".{cuerpo}{cola}")
+
+
+def _correr_espina(captura: pathlib.Path, cache) -> int:
+    """Mide la espina de la cohorte una vez y la deja en `medicion_espina.json`.
+
+    Misma capa progresiva que el septimo sujeto: la captura se lee antes de tocar el AST y
+    solo se recalcula si un pin cambio. El septimo sujeto entra si su captura ya existe: la
+    espina es una propiedad del arbol, no de la muestra, y se publica junto a la cohorte
+    que la sostiene.
+    """
+    if not captura.is_file():
+        print(f"espina NO_MEDIDA: no existe {captura}", file=sys.stderr)
+        return 2
+    fuentes = [(s["etiqueta"], s["repo"], s["pin"]) for s in SUJETOS]
+    hermano = captura.parent / "medicion_oos.json"
+    if hermano.is_file():
+        fuentes.append((OOS["etiqueta"], OOS["repo"], OOS["pin"]))
+    destino = captura.parent / "medicion_espina.json"
+    filas = None
+    if destino.is_file():
+        previas = json.loads(destino.read_text(encoding="utf-8")).get("filas", [])
+        guardadas = {f["sujeto"]: str(f.get("commit") or "") for f in previas}
+        if len(previas) == len(fuentes) and all(
+            guardadas.get(e, "").startswith(p[:7]) for e, _, p in fuentes
+        ):
+            filas = previas
+    if filas is None:
+        base = pathlib.Path(cache) if cache else pathlib.Path(tempfile.mkdtemp())
+        base.mkdir(parents=True, exist_ok=True)
+        temporal = None if cache else base
+        try:
+            filas = []
+            for etiqueta, repo, pin in fuentes:
+                raiz = base / etiqueta
+                sha, nota = _clonar(repo, raiz, pin)
+                if sha is None:
+                    print(f"{etiqueta}: NO_MEDIDO ({nota})", file=sys.stderr)
+                    return 5
+                m = _medir(raiz)
+                filas.append({
+                    "sujeto": etiqueta, "commit": sha, "nota": nota,
+                    "fich_prod": m["fich_prod"], "espina": m["espina"],
+                    "cobertura": m["cobertura"], "fallos_parse": m["fallos_parse"],
+                })
+            gramatica = "%d.%d.%d" % sys.version_info[:3]
+            destino.write_text(
+                json.dumps(
+                    {
+                        "medido_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "comando": " ".join(
+                            ["python" + gramatica.rsplit(".", 1)[0]] + sys.argv),
+                        "gramatica": gramatica,
+                        "filas": filas,
+                    },
+                    ensure_ascii=False, indent=2,
+                ) + "\n",
+                encoding="utf-8",
+            )
+        finally:
+            if temporal is not None:
+                shutil.rmtree(temporal, ignore_errors=True)
+    print(tabla_espina(filas))
+    print()
+    print(_h_p6_11(filas))
+    return 0
+
+
 def _sha(destino: pathlib.Path):
     r = subprocess.run(
         ["git", "-C", str(destino), "rev-parse", "--short", "HEAD"],
@@ -1434,6 +1644,64 @@ def self_test() -> int:
         ok.append(("hp610-alpha", abs(_alpha(conf) - (0.10 / 10) / (0.90 / 30)) < 1e-12))
         ok.append(("hp610-ancho", abs(_ancho(conf) - (1 / 3 - 2 / 9)) < 1e-12))
 
+        # H-P6-11: la espina. `_cubre` es el unico operador nuevo y tiene que ser exacto
+        # en el empate —la mitad de un entero no se decide por redondeo— y devolver `None`
+        # sobre masa cero, que es NO_MEDIDO y no cero modulos.
+        ok.append(("cubre-mitad-exacta", _cubre([3, 3, 3, 3]) == 2))
+        ok.append(("cubre-cola", _cubre([5, 1, 1, 1]) == 1 and _cubre([9, 1]) == 1))
+        ok.append(("cubre-vacio", _cubre([]) is None and _cubre([0, 0]) is None))
+        ok.append(("cubre-todo", _cubre([1, 1, 1, 1, 1]) == 3))
+
+        def fe(nombre, v_prod, wtype, wtodas=None):
+            """Fila sintetica con espina: pesos por modulo destino, no cuotas."""
+            todas = list(wtodas if wtodas is not None else wtype)
+            return {
+                "sujeto": nombre, "fich_prod": v_prod, "cobertura": 1.0, "fallos_parse": [],
+                "espina": {
+                    "type": {f"d{i}": n for i, n in enumerate(wtype)},
+                    "import": {f"d{i}": n for i, n in enumerate(todas)},
+                    "deferred": {},
+                },
+            }
+
+        # Un nucleo de 20 modulos con la masa de tipo en dos: la mitad se cubre con 1.
+        cerrada = [fe("a", 20, [10, 2, 2, 1]), fe("b", 20, [8, 4, 1]),
+                   fe("c", 20, [6, 6, 2])]
+        ok.append(("hp611-confirma", _h_p6_11(cerrada).startswith("H-P6-11 CONFIRMADA")))
+        # La misma masa repartida sobre 20 modulos: 10 cubren la mitad = 50 % del nucleo.
+        difusa = [fe("a", 20, [1] * 20), fe("b", 20, [8, 4, 1]), fe("c", 20, [6, 6, 2])]
+        ok.append(("hp611-c1-falsador",
+                   "C1 REFUTADA (falsador)" in _h_p6_11(difusa)))
+        # 6 de 20 = 30 %: ni confirma ni refuta.
+        # 11 modulos con un solo peso cada uno: la mitad pide 6, o sea el 30 % del nucleo.
+        media = [fe("a", 20, [1] * 11), fe("b", 20, [8, 4, 1]), fe("c", 20, [6, 6, 2])]
+        ok.append(("hp611-c1-banda", "C1 REFUTADA POR COTA" in _h_p6_11(media)))
+        # El tipo repartido en dos modulos y el total en uno: el tipo seria mas difuso.
+        niebla = [fe("a", 20, [3, 3, 3, 1], [10]), fe("b", 20, [8, 4, 1]), fe("c", 20, [6, 6, 2])]
+        ok.append(("hp611-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_11(niebla)))
+        ok.append(("hp611-cohorte-corta",
+                   _h_p6_11(cerrada[:2]).startswith("H-P6-11 NO_MEDIDO:")))
+        ok.append(("hp611-sin-espina", _h_p6_11(
+            cerrada + [fe("v", 20, [])]).startswith("H-P6-11 CONFIRMADA")))
+        ok.append(("hp611-tabla-columnas",
+                   {len(t.split("|")) for t in tabla_espina(cerrada).splitlines()} == {10}))
+        # La espina NO cuenta el arbol de pruebas: si las contase, `tests` apareceria como
+        # destino dominante en el nucleo, que es justo el artefacto que H-P6-10 midio.
+        esp = raiz / "esp_root" / "esp"
+        (esp / "tests").mkdir(parents=True)
+        (esp / "__init__.py").write_text("")
+        (esp / "tipos.py").write_text("X = 1\n")
+        (esp / "a.py").write_text("if TYPE_CHECKING:\n    from esp.tipos import X\n")
+        (esp / "b.py").write_text("if TYPE_CHECKING:\n    from esp import tipos\n")
+        (esp / "c.py").write_text("from esp import tipos\n")
+        (esp / "tests" / "test_x.py").write_text(
+            "if TYPE_CHECKING:\n    from esp.tipos import X\n")
+        m_esp = _medir(esp.parent)
+        ok.append(("espina-solo-nucleo", m_esp["espina"]["type"] == {"esp.tipos": 2}))
+        ok.append(("espina-importa", m_esp["espina"]["import"].get("esp.tipos") == 1))
+        ok.append(("espina-suma-fases",
+                   _masa_espina(m_esp) == {"esp.tipos": 3}))
+
         # Direccion peligrosa: un prefijo ausente es OTRA distribucion (externo); una
         # hoja ausente bajo un prefijo vivo es un fallo del indice y se publica. La
         # segunda se pregunta al DISCO: un fichero podado existe, y absolverlo seria
@@ -1546,6 +1814,8 @@ def main() -> int:
                     help="predice el peso sigma por recuento y acota t_prod (H-P6-9)")
     ap.add_argument("--h-p6-10", default=None, metavar="CAPTURA",
                     help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
+    ap.add_argument("--espina", default=None, metavar="CAPTURA",
+                    help="concentracion del acoplamiento del nucleo por modulo destino (H-P6-11)")
     args = ap.parse_args()
 
     if args.self_test:
@@ -1553,6 +1823,9 @@ def main() -> int:
 
     if args.h_p6_10:
         return _correr_oos(pathlib.Path(args.h_p6_10), args.cache)
+
+    if args.espina:
+        return _correr_espina(pathlib.Path(args.espina), args.cache)
 
     objetivo = []
     temporal = None
