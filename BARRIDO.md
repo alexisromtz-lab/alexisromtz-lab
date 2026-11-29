@@ -512,7 +512,56 @@ So the honest form of the column is a pair: the share *and* where it lands. `t` 
 `tests.types` and `t` = 26,9 % pointing at a protocol package are not the same fact about a tree, and
 the coupon alone cannot tell them apart. That is what the ranking buys.
 
-Declared limits, each with its reader. Resolution coverage is read as the ratio it is — `1 −
+### The origin side: `t` is a mixture, and its weight is the test tree
+
+`H-P6-7` named where the type edges land. The remaining question is who sends them, and it has an
+exact answer because every edge has exactly one origin. Split the file set on the *importing* path —
+a `tests`/`test` directory at any level, or a name `conftest.py`, `test_*.py`, `*_test.py`:
+
+> `V = V_prod` ⊔ `V_test`, so `E = E_prod` ⊔ `E_test`, and `t = type / aristas`
+
+is the weighted mean of the two shares, with weight `sigma = origen_test / aristas`:
+
+> `t = (1 − sigma) · t_prod + sigma · t_test`
+
+The split is verified, not assumed: `origen_prod + origen_test = aristas` and `tipo_prod + tipo_test =
+type` hold in all six subjects, so the identity above is checked against the run rather than asserted
+about it. **`H-P6-8`**, sealed in the instrument before the cohort was touched: `t_test(poetry) >
+t_prod(poetry) + 0,05` (falsifier `≤`), and `t_prod(poetry) < 0,20` (falsifier `> 0,25`).
+
+| sujeto | origen_test | t | t_prod | t_test |
+|---|---|---|---|---|
+| `rich` | 24,8 % | 5,0 % | 6,7 % | 0,0 % |
+| `textual` | 35,8 % | 4,7 % | 7,3 % | 0,0 % |
+| `httpx` | 29,0 % | 5,7 % | 8,0 % | 0,0 % |
+| `fastapi` | 65,3 % | 0,1 % | 0,1 % | 0,0 % |
+| `pydantic` | 96,0 % | 1,1 % | 27,3 % | 0,0 % |
+| `poetry` | 57,9 % | 26,9 % | 16,1 % | 34,6 % |
+
+**`H-P6-8` is CONFIRMADA on both clauses**: `t_test(poetry)` = 34,6 % against `t_prod` = 16,1 %, and
+`t_prod(poetry)` = 16,1 % under the 20 % ceiling. The consequence is not a correction of a digit; it is
+a correction of the *ranking*. Ordered by `t`, `poetry` is first and `pydantic` fifth; ordered by
+`t_prod`, `pydantic` is first and `poetry` second. `pydantic` publishes the smallest type share in the
+table and carries the most type-dense core in it, because 96 % of its edges are test edges and its test
+tree hides two of them; `poetry` publishes the largest share and it is the only subject whose test
+tree is itself type-dense — 301 of its 403 type edges — which is the mechanism behind `tests.types`
+sitting at the top of the previous table. A share published without `sigma` ranks subjects by how
+type-dense their tests are, not by their code.
+
+The partition does not narrow the spread: the range over the six subjects is 26,8 points for `t` and
+27,1 for `t_prod`. It reorders it. A clause predicting that `t_prod` would compress the range by half
+was dropped before the run for a reason that belongs on the page: it is the same claim as `C2` on a
+different statistic, and two clauses asserting one thing are one test, not two. The range is published
+here as a description with no band attached, and it is not offered as a prediction.
+
+What the coefficient is not. `t_test = 0` in five of six subjects — exactly zero in four,
+`pydantic`'s two edges rounding to 0,0 % — so `sigma` is identified by `poetry` alone: three numbers,
+two degrees of freedom, and `V_test` is a route definition, not a semantic one, so a shipped `tests/`
+helper would be counted as test code. Both are properties of the definition and they are in the
+instrument where a reader can change them.
+
+
+### Declared limits, each with its reader Resolution coverage is read as the ratio it is — `1 −
 sin_resolver / aristas` — and not printed, because a ratio copied next to its own two addends is the
 figure that goes stale first: it exiled `poetry` at 0,798 on a page whose table already carried the
 380 and the 1 501 that produce it. Anything below 0,9 puts a subject out of the verdict, and the run
@@ -545,7 +594,8 @@ Reproduce, at the commits above, pinned inside the tool:
 
 ```bash
 git clone -q --depth 1 https://github.com/alexisromtz-lab/alexisromtz-lab /tmp/vin && \
-python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones --por-destino
+python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones \
+  --t-por-origen --por-destino
 ```
 
 Both tables above are read from one dated capture rather than retyped, which is what keeps a row from
