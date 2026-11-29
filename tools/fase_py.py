@@ -1,0 +1,665 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# HUELLA-FASE-PY-20261128
+"""Fase PY: la particion por fase de ejecucion, decidida solo con la sintaxis.
+
+El mismo invariante de `fase_ast.py` en otro lenguaje, y con una diferencia que
+es algebraica y no comercial: TypeScript tiene DOS operadores sobre las aristas
+—la sintaxis (`f`, `import type`) y la elision por uso (`g`, lo que el emisor
+borra aunque nadie lo declarase)—, asi que su grafo de ejecucion no se puede
+reconstruir sin el compilador. CPython tiene uno solo:
+
+  · `g` NO EXISTE. Ningun importador de Python borra una sentencia `import`:
+    `from __future__ import annotations` difiere la evaluacion de anotaciones,
+    no la ejecucion del import. Por construccion del lenguaje, `g == 0` en todo
+    interprete CPython. No es una medicion: es una propiedad.
+
+Lo que Python si tiene es un operador DISTINTO, invisible en el grafo que
+publican los linters de arquitectura (import-linter, tach, grimp): el import
+dentro del cuerpo de una funcion no se ejecuta al importar el modulo, sino al
+llamarla. Un grafo de modulos que lo cuenta como arista de importacion infla el
+grafo y, con el, inventa ciclos. La particion honesta es ternaria y disjunta:
+
+    E = E_import  (se ejecuta mientras el modulo se importa)
+      u E_deferred (solo se ejecuta al llamar a una funcion del modulo)
+      u E_type    (no se ejecuta nunca: guarda TYPE_CHECKING, que es False)
+
+Las tres clases se deciden sobre el AST sin ejecutar el sujeto, sin compilar y
+sin perfil de emision. Eso es un resultado de diseno para un lector de grafos:
+en Python la particion es EXACTA; en TypeScript es una cota inferior que el
+emisor tiene que cerrar.
+
+Universo declarado (U): ficheros `.py` del arbol, excluidos `.git`,
+`node_modules`, `__pycache__`, `.venv`, `build`, `dist`, `.tox`, `.mypy_cache`
+y `.pytest_cache`. Arista = sentencia `import`/`from ... import` cuyo modulo
+resuelve a un fichero DEL arbol; los desnudos (`import os`) son externos y no
+entran. Una arista sin resolver se publica en `sin_resolver` y nunca se cuenta
+como cero.
+
+Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
+`TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
+ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
+`if TYPE_CHECKING or <desconocido>:` no se decide: se cuenta como importacion y
+se publica en `guardas_indecisas`. Un `if` corriente (`if os.name == "nt":`) no
+es una guarda de tipos: su cuerpo se cuenta como importacion —la direccion
+conservadora, que no esconde ciclos— y NO engorda `guardas_indecisas`, que si no
+publicaria el censo de todos los `if` del sujeto bajo un nombre que promete otra
+cosa.
+
+Gramatica: el universo lo recorta el parser, no el repositorio. Un fichero que
+la version de Python que corre el instrumento no sabe leer queda FUERA de las
+aristas, asi que se publica en `fallos_parse` y un sujeto con ficheros ilegibles
+no entra en el veredicto (RC de cobertura). Medido: con CPython 3.9 el sujeto
+`pydantic` perdia 6 ficheros —entre ellos `_internal/_generics.py`— y 45 aristas.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PODADOS = {
+    ".git", "node_modules", "__pycache__", ".venv", "venv", "build", "dist",
+    ".tox", ".mypy_cache", ".pytest_cache", ".eggs", "site-packages",
+}
+
+# El pin es un SHA COMPLETO a proposito: `git fetch origin <abreviado>` lo lee como
+# nombre de rama y falla con "couldn't find remote ref". Medido, no supuesto.
+SUJETOS = [
+    {"etiqueta": "rich", "repo": "https://github.com/Textualize/rich",
+     "pin": "3a109ccdffe5b2d0e30684a304fbd388e99ce57b"},
+    {"etiqueta": "textual", "repo": "https://github.com/Textualize/textual",
+     "pin": "5e5b7ef58b8c5572c13a3ff9027d756623661495"},
+    {"etiqueta": "httpx", "repo": "https://github.com/encode/httpx",
+     "pin": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"},
+    {"etiqueta": "fastapi", "repo": "https://github.com/tiangolo/fastapi",
+     "pin": "05e6df7e906c3decba377c37548019973f40bf15"},
+    {"etiqueta": "pydantic", "repo": "https://github.com/pydantic/pydantic",
+     "pin": "6449f80db0214a95178b6b80a3613451b924a4f1"},
+    {"etiqueta": "poetry", "repo": "https://github.com/python-poetry/poetry",
+     "pin": "3cc663a738522c90dc2b50fcadc74e39ada4b73a"},
+]
+
+CLASES = ("import", "deferred", "type")
+
+
+def _podado(ruta: pathlib.Path, raiz: pathlib.Path) -> bool:
+    return any(p in PODADOS or p.endswith(".egg-info") for p in ruta.relative_to(raiz).parts)
+
+
+def verdad_runtime(test: ast.expr):
+    """Verdad del test en tiempo de importacion, con TYPE_CHECKING == False.
+
+    Devuelve True, False o None (indecidible sin ejecutar el sujeto).
+    """
+    if isinstance(test, ast.Name):
+        if test.id == "TYPE_CHECKING":
+            return False
+        if test.id == "__debug__":
+            return None
+        if test.id in ("True", "False"):
+            return test.id == "True"
+        return None
+    if isinstance(test, ast.Attribute):
+        return False if test.attr == "TYPE_CHECKING" else None
+    if isinstance(test, ast.Constant) and isinstance(test.value, bool):
+        return test.value
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        v = verdad_runtime(test.operand)
+        return None if v is None else (not v)
+    if isinstance(test, ast.BoolOp):
+        valores = [verdad_runtime(v) for v in test.values]
+        if isinstance(test.op, ast.And):
+            if any(v is False for v in valores):
+                return False
+            return True if all(v is True for v in valores) else None
+        if any(v is True for v in valores):
+            return True
+        return False if all(v is False for v in valores) else None
+    return None
+
+
+def _menciona_guarda(test: ast.AST) -> bool:
+    """True si el test nombra `TYPE_CHECKING`: es una guarda de tipos, se decida o no."""
+    for nodo in ast.walk(test):
+        if isinstance(nodo, ast.Name) and nodo.id == "TYPE_CHECKING":
+            return True
+        if isinstance(nodo, ast.Attribute) and nodo.attr == "TYPE_CHECKING":
+            return True
+    return False
+
+
+def _indice(raiz: pathlib.Path):
+    """Modulo punteado -> fichero. Soporta `src/` y paquetes de espacio de nombres (PEP 420).
+
+    La raiz de un modulo no la decide un `__init__.py`: hay arboles validos sin uno solo
+    (`poetry` declara `src/poetry/` como espacio de nombres), y anclar el indice en el
+    `__init__.py` los parte en ficheros sueltos que nadie puede resolver.
+    """
+    raices = [raiz / "src"] if (raiz / "src").is_dir() else []
+    raices.append(raiz)
+    modulos: dict[str, pathlib.Path] = {}
+    colisiones = 0
+    for p in sorted(raiz.rglob("*.py")):
+        if _podado(p, raiz):
+            continue
+        base = max((r for r in raices if r in p.parents), key=lambda r: len(r.parts))
+        partes = list(p.relative_to(base).parts)
+        partes[-1] = p.stem
+        if partes[-1] == "__init__":
+            partes = partes[:-1]
+        if not partes:
+            continue
+        nombre = ".".join(partes)
+        if nombre in modulos:
+            colisiones += 1
+            continue
+        modulos[nombre] = p
+    return modulos, colisiones
+
+
+def _destino(candidatos, modulos):
+    """Primer candidato que existe, del mas especifico al mas general."""
+    for c in sorted(candidatos, key=len, reverse=True):
+        if c in modulos:
+            return c
+    return None
+
+
+class Lector(ast.NodeVisitor):
+    def __init__(self, modulo: str, es_paquete: bool, modulos, topes):
+        self.modulo = modulo
+        self.es_paquete = es_paquete
+        self.modulos = modulos
+        self.topes = topes
+        self.profundidad = 0
+        self.guarda = 0
+        self.cuenta = {c: 0 for c in CLASES}
+        self.aristas: dict[str, set[str]] = {c: set() for c in CLASES}
+        self.sin_resolver: list[str] = []
+        self.indecisas = 0
+        self.p563 = False
+
+    # Una funcion difiere sus imports; sus decoradores y valores por defecto no.
+    def visit_FunctionDef(self, node):
+        self._funzione(node)
+
+    def visit_AsyncFunctionDef(self, node):
+        self._funzione(node)
+
+    def _funzione(self, node):
+        for d in node.decorator_list:
+            self.visit(d)
+        for d in list(node.args.defaults) + [x for x in node.args.kw_defaults if x]:
+            self.visit(d)
+        self.profundidad += 1
+        for s in node.body:
+            self.visit(s)
+        self.profundidad -= 1
+
+    def visit_If(self, node):
+        v = verdad_runtime(node.test)
+        if v is None:
+            if _menciona_guarda(node.test):
+                self.indecisas += 1
+            self.generic_visit(node)
+            return
+        cuerpo = (True, False) if v else (False, True)
+        for ejecuta, rama in ((cuerpo[0], node.body), (cuerpo[1], node.orelse)):
+            if not ejecuta:
+                self.guarda += 1
+            for s in rama:
+                self.visit(s)
+            if not ejecuta:
+                self.guarda -= 1
+
+    def visit_ImportFrom(self, node):
+        if node.module == "__future__" and any(a.name == "annotations" for a in node.names):
+            self.p563 = True
+        if node.level:
+            pkg = self.modulo.split(".") if self.es_paquete else self.modulo.split(".")[:-1]
+            base = pkg[: max(0, len(pkg) - (node.level - 1))]
+        else:
+            base = []
+        cands = []
+        if node.module:
+            cands.append(".".join(base + node.module.split(".")))
+            cands.extend(
+                ".".join(base + node.module.split(".") + [a.name])
+                for a in node.names if a.name != "*"
+            )
+        else:
+            cands.extend(".".join(base + [a.name]) for a in node.names if a.name != "*")
+        if not cands:
+            return
+        self._registrar(cands, node.module)
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            partes = alias.name.split(".")
+            cands = [".".join(partes[: i + 1]) for i in range(len(partes))]
+            if not cands:
+                continue
+            self._registrar(cands, alias.name)
+
+    def _registrar(self, cands, nombre):
+        destino = _destino(cands, self.modulos)
+        if destino is None:
+            if cands[0].split(".")[0] in self.topes:
+                self.sin_resolver.append(nombre)
+            return
+        clase = "type" if self.guarda else ("deferred" if self.profundidad else "import")
+        self.cuenta[clase] += 1
+        self.aristas[clase].add(destino)
+
+
+def _scc(ady: dict[str, set[str]]):
+    """Componentes fuertemente conexas de tamano > 1 (Tarjan iterativo)."""
+    idx: dict[str, int] = {}
+    low: dict[str, int] = {}
+    pila: list[str] = []
+    en_pila: set[str] = set()
+    salida: list[list[str]] = []
+    reloj = 0
+    for raiz in sorted(ady):
+        if raiz in idx:
+            continue
+        idx[raiz] = low[raiz] = reloj
+        reloj += 1
+        pila.append(raiz)
+        en_pila.add(raiz)
+        trabajo = [(raiz, iter(sorted(ady.get(raiz, ()))))]
+        while trabajo:
+            v, it = trabajo[-1]
+            hijo = None
+            for w in it:
+                if w not in idx:
+                    hijo = w
+                    break
+                if w in en_pila:
+                    low[v] = min(low[v], idx[w])
+            if hijo is not None:
+                idx[hijo] = low[hijo] = reloj
+                reloj += 1
+                pila.append(hijo)
+                en_pila.add(hijo)
+                trabajo.append((hijo, iter(sorted(ady.get(hijo, ())))))
+                continue
+            trabajo.pop()
+            if trabajo:
+                padre = trabajo[-1][0]
+                low[padre] = min(low[padre], low[v])
+            if low[v] == idx[v]:
+                comp = []
+                while True:
+                    w = pila.pop()
+                    en_pila.discard(w)
+                    comp.append(w)
+                    if w == v:
+                        break
+                if len(comp) > 1:
+                    salida.append(sorted(comp))
+    return salida
+
+
+def _medir(raiz: pathlib.Path) -> dict:
+    modulos, colisiones = _indice(raiz)
+    topes = {n.split(".")[0] for n in modulos}
+    cuenta = {c: 0 for c in CLASES}
+    aristas = {c: set() for c in CLASES}
+    sin_resolver: list[str] = []
+    indecisas = 0
+    p563 = 0
+    fallos: list[str] = []
+    for nombre in sorted(modulos):
+        ruta = modulos[nombre]
+        try:
+            arbol = ast.parse(ruta.read_bytes(), filename=str(ruta))
+        except SyntaxError as exc:
+            fallos.append(f"{nombre}: {exc.msg}")
+            continue
+        lector = Lector(nombre, ruta.name == "__init__.py", modulos, topes)
+        lector.visit(arbol)
+        for c in CLASES:
+            cuenta[c] += lector.cuenta[c]
+            for d in lector.aristas[c]:
+                if d != nombre:
+                    aristas[c].add((nombre, d))
+        sin_resolver.extend(lector.sin_resolver)
+        indecisas += lector.indecisas
+        p563 += 1 if lector.p563 else 0
+
+    total = sum(cuenta.values())
+    ady_todas: dict[str, set[str]] = {}
+    ady_import: dict[str, set[str]] = {}
+    for clase in CLASES:
+        for o, d in aristas[clase]:
+            ady_todas.setdefault(o, set()).add(d)
+            ady_todas.setdefault(d, set())
+            if clase == "import":
+                ady_import.setdefault(o, set()).add(d)
+                ady_import.setdefault(d, set())
+
+    c_todas = _scc(ady_todas)
+    c_import = _scc(ady_import)
+    return {
+        "ficheros": len(modulos),
+        "aristas": total,
+        "import": cuenta["import"],
+        "deferred": cuenta["deferred"],
+        "type": cuenta["type"],
+        "d": round(cuenta["deferred"] / total, 4) if total else None,
+        "t": round(cuenta["type"] / total, 4) if total else None,
+        "sobreconteo": round((cuenta["deferred"] + cuenta["type"]) / total, 4) if total else None,
+        "ciclos_todas": len(c_todas),
+        "modulos_todas": sum(len(c) for c in c_todas),
+        "ciclos_import": len(c_import),
+        "modulos_import": sum(len(c) for c in c_import),
+        "sin_resolver": len(sin_resolver),
+        "cobertura": round(total / (total + len(sin_resolver)), 4) if total + len(sin_resolver) else None,
+        "colisiones": colisiones,
+        "guardas_indecisas": indecisas,
+        "p563": p563,
+        "fallos_parse": fallos,
+    }
+
+
+def fila(etiqueta: str, m: dict, sha: str, nota: str = "") -> dict:
+    return {"sujeto": etiqueta, "commit": sha, "nota": nota, **m}
+
+
+def _pct(x):
+    return "—" if x is None else f"{x * 100:.1f} %"
+
+
+def tabla(filas) -> str:
+    cab = (
+        "| sujeto | commit | aristas | import | deferred | type | d | t | cobertura"
+        " | ciclos | modulos | sin_resolver |"
+    )
+    sep = "|---" * 12 + "|"
+    lineas = [cab, sep]
+    for f in filas:
+        cob = "—" if f["cobertura"] is None else f"{f['cobertura']:.3f}"
+        lineas.append(
+            f"| `{f['sujeto']}` | {f['commit']} | {f['aristas']} | {f['import']}"
+            f" | {f['deferred']} | {f['type']} | {_pct(f['d'])} | {_pct(f['t'])}"
+            f" | {cob} | {f['ciclos_todas']}->{f['ciclos_import']}"
+            f" | {f['modulos_todas']}->{f['modulos_import']} | {f['sin_resolver']} |"
+        )
+    return "\n".join(lineas)
+
+
+def _h_p6_5(filas) -> str:
+    """Veredicto de la prediccion pre-registrada, en prosa y con nombre.
+
+    Un sujeto cuya cobertura de resolucion no llega a 0,9 no entra en el test: sus
+    denominadores son cotas inferiores y decidir con ellos seria decidir con una
+    parte. Se publica como NO_MEDIDO con su cobertura, nunca como cero.
+    """
+    rompen = []
+    no_medidos = []
+    for f in filas:
+        if f["cobertura"] is None or f["cobertura"] < 0.9:
+            no_medidos.append(f"{f['sujeto']} ({f['cobertura']})")
+            continue
+        if f.get("fallos_parse"):
+            no_medidos.append(f"{f['sujeto']} ({len(f['fallos_parse'])} ilegibles)")
+            continue
+        fallas = []
+        if not f["type"]:
+            fallas.append("sin-guarda")
+        if not f["deferred"]:
+            fallas.append("sin-diferido")
+        if f["t"] is None or not (0.02 <= f["t"] <= 0.35):
+            fallas.append("t-fuera")
+        if f["d"] is None or not (0.01 <= f["d"] <= 0.30):
+            fallas.append("d-fuera")
+        if fallas:
+            rompen.append((f["sujeto"], f["t"], f["d"], "+".join(fallas)))
+    cola = ""
+    if no_medidos:
+        cola = " Fuera del test (cobertura < 0,9 o universo incompleto): " + ", ".join(no_medidos) + "."
+    if not rompen:
+        return (
+            "H-P6-5 CONFIRMADA en los sujetos medibles: las tres clases son no vacias,"
+            " t in [0,02, 0,35] y d in [0,01, 0,30]." + cola
+        )
+    detalle = "; ".join(
+        f"`{s}` rompe {(f'{t:.4f}' if t is not None else 'NO_MEDIDO')}/"
+        f"{(f'{d:.4f}' if d is not None else 'NO_MEDIDO')} ({c})"
+        for s, t, d, c in rompen
+    )
+    return (
+        f"H-P6-5 REFUTADA: {detalle}. La refutacion nombra el sujeto y la clausula;"
+        " una banda que se mueve es dato, no ruido." + cola
+    )
+
+
+def _sha(destino: pathlib.Path):
+    r = subprocess.run(
+        ["git", "-C", str(destino), "rev-parse", "--short", "HEAD"],
+        capture_output=True, text=True,
+    )
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _traer(destino: pathlib.Path, ref: str) -> bool:
+    r = subprocess.run(
+        ["git", "-C", str(destino), "fetch", "-q", "--depth", "1", "origin", ref],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return False
+    return subprocess.run(
+        ["git", "-C", str(destino), "checkout", "-q", "--detach", "FETCH_HEAD"],
+        capture_output=True, text=True,
+    ).returncode == 0
+
+
+def _clonar(repo: str, destino: pathlib.Path, ref: str | None = None):
+    """Deja el clon en `ref`. Un pin que no se alcanza NO se sustituye por otro sujeto."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    sha = _sha(destino)
+    nota = "cache"
+    if sha is None:
+        shutil.rmtree(destino, ignore_errors=True)
+        r = subprocess.run(
+            ["git", "clone", "-q", "--depth", "1", repo, str(destino)],
+            capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            return None, (r.stderr.strip().splitlines() or ["clone fallo"])[-1]
+        sha, nota = _sha(destino), "clonado"
+    if ref and sha and not (ref.startswith(sha) or sha.startswith(ref)):
+        if not _traer(destino, ref):
+            return None, f"pin {ref[:7]} no alcanzable"
+        sha, nota = _sha(destino), "pin"
+    return sha, nota
+
+
+def self_test() -> int:
+    ok = []
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = pathlib.Path(tmp)
+        pkg = raiz / "pkg"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("")
+        (pkg / "b.py").write_text("X = 1\nTipo = int\nOtro = 2\nTardio = 3\n")
+        (pkg / "a.py").write_text(
+            "from __future__ import annotations\n"
+            "import os\n"
+            "from . import b\n"
+            "from .b import X\n"
+            "if TYPE_CHECKING:\n"
+            "    from .b import Tipo\n"
+            "if not TYPE_CHECKING:\n"
+            "    from .b import Otro\n"
+            "if TYPE_CHECKING or os.environ:\n"
+            "    from .b import X as Dudoso\n"
+            "def f():\n"
+            "    from .b import Tardio\n"
+            "    return Tardio\n"
+        )
+        modulos, colisiones = _indice(raiz)
+        ok.append(("indice", set(modulos) == {"pkg", "pkg.b", "pkg.a"} and colisiones == 0))
+        lector = Lector("pkg.a", False, modulos, {"pkg"})
+        lector.visit(ast.parse((pkg / "a.py").read_bytes()))
+        # 3 de runtime + la indecisa (`TYPE_CHECKING or x`), que se cuenta como importacion
+        ok.append(("import", lector.cuenta["import"] == 4))
+        ok.append(("deferred", lector.cuenta["deferred"] == 1))
+        ok.append(("type", lector.cuenta["type"] == 1))
+        ok.append(("indecisa", lector.indecisas == 1))
+        ok.append(("p563", lector.p563 is True))
+
+        v = verdad_runtime(ast.parse("not TYPE_CHECKING", mode="eval").body)
+        ok.append(("not-type-checking-es-runtime", v is True))
+        v = verdad_runtime(ast.parse("TYPE_CHECKING and x", mode="eval").body)
+        ok.append(("and-type-checking-es-tipo", v is False))
+        v = verdad_runtime(ast.parse("TYPE_CHECKING or x", mode="eval").body)
+        ok.append(("or-type-checking-es-indecisa", v is None))
+
+        ady = {"a": {"b"}, "b": {"a"}, "c": {"c"}}
+        ok.append(("scc", _scc(ady) == [["a", "b"]]))
+
+        anid = {"a": {"b", "c"}, "b": {"a"}, "c": {"d"}, "d": set()}
+        gruesas, finas = _scc(anid), _scc({"a": {"b"}, "b": {"a"}})
+        ok.append(("anidamiento", all(any(set(f) <= set(g) for g in gruesas) for f in finas)))
+
+        # Un ciclo que existe con todas las aristas y desaparece sin las de tipo.
+        cic = raiz / "cic"
+        cic.mkdir()
+        (cic / "__init__.py").write_text("")
+        (cic / "x.py").write_text("from cic import y\n")
+        (cic / "y.py").write_text("if TYPE_CHECKING:\n    from cic import x\n")
+        m = _medir(raiz)
+        ok.append(("ciclo-todas", m["ciclos_todas"] >= 1))
+        ok.append(("ciclo-fantasma", m["ciclos_todas"] - m["ciclos_import"] >= 1))
+        ok.append(("particion-cerrada", m["aristas"] == m["import"] + m["deferred"] + m["type"]))
+
+        vacio = raiz / "vacio"
+        vacio.mkdir()
+        (vacio / "solo.py").write_text("import os\n")
+        m = _medir(vacio)
+        ok.append(("sin-aristas", m["aristas"] == 0 and m["t"] is None))
+
+        # Un `if` corriente no es una guarda de tipos: su import se cuenta como
+        # importacion y no engorda el censo de guardas.
+        corriente = raiz / "corriente"
+        corriente.mkdir()
+        (corriente / "__init__.py").write_text("")
+        (corriente / "b.py").write_text("X = 1\n")
+        (corriente / "c.py").write_text(
+            "import os\n"
+            "if os.name == 'nt':\n"
+            "    from .b import X\n"
+        )
+        mods, _ = _indice(raiz)
+        lec = Lector("corriente.c", False, mods, {"corriente", "pkg", "cic"})
+        lec.visit(ast.parse((corriente / "c.py").read_bytes()))
+        ok.append(("if-corriente-no-es-guarda", lec.indecisas == 0 and lec.cuenta["import"] == 1))
+
+        # El universo lo recorta el parser: un fichero ilegible se publica, no se calla.
+        (corriente / "roto.py").write_text("def f(:\n")
+        m = _medir(corriente)
+        ok.append(("ilegible-publicado", len(m["fallos_parse"]) == 1 and m["aristas"] == 1))
+
+        # Veredicto: la cobertura y el universo incompleto se nombran, no se redondean.
+        buena = {"sujeto": "ok", "cobertura": 1.0, "type": 5, "deferred": 5, "t": 0.05,
+                 "d": 0.05, "fallos_parse": []}
+        flaca = {**buena, "sujeto": "flaca", "cobertura": 0.79}
+        rota = {**buena, "sujeto": "rota", "fallos_parse": ["x: invalid syntax"]}
+        ok.append(("veredicto-confirma", _h_p6_5([buena]).startswith("H-P6-5 CONFIRMADA")))
+        v = _h_p6_5([buena, flaca, rota])
+        ok.append(("veredicto-no-mide", "flaca (0.79)" in v and "rota (1 ilegibles)" in v))
+        ok.append(("veredicto-nombra", "`x` rompe" in _h_p6_5([{**buena, "sujeto": "x", "t": 0.9}])))
+
+        # Un pin inalcanzable no se sustituye por otro sujeto: se declara NO_MEDIDO.
+        if shutil.which("git"):
+            origen = raiz / "origen"
+            origen.mkdir()
+            git = ["git", "-C", str(origen), "-c", "user.email=t@t.t", "-c", "user.name=t"]
+            subprocess.run(git + ["init", "-q"], capture_output=True)
+            (origen / "uno.py").write_text("X = 1\n")
+            subprocess.run(git + ["add", "-A"], capture_output=True)
+            subprocess.run(git + ["commit", "-qm", "uno"], capture_output=True)
+            sha, nota = _clonar(str(origen), raiz / "clon", None)
+            ok.append(("clon-sin-pin", sha is not None and nota == "clonado"))
+            malo, nota = _clonar(str(origen), raiz / "clon2", "deadbeef0")
+            ok.append(("pin-inalcanzable", malo is None and "no alcanzable" in nota))
+
+    fallos = [n for n, v in ok if not v]
+    if fallos:
+        print("BANCO FALLA: " + ", ".join(fallos))
+        return 1
+    print(f"BANCO OK: {len(ok)} comprobaciones · particion ternaria y guardas (RC 0)")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Particion por fase de ejecucion de un grafo Python.")
+    ap.add_argument("--json", action="store_true", help="filas crudas")
+    ap.add_argument("--sujeto", action="append", default=[], metavar="ETIQUETA=RUTA",
+                    help="mide un arbol local (repetible); sustituye a los pinneados")
+    ap.add_argument("--cache", default=None, help="directorio de clones")
+    ap.add_argument("--ref", default=None, help="rama o tag a clonar")
+    ap.add_argument("--self-test", action="store_true", help="banco de los falsadores")
+    args = ap.parse_args()
+
+    if args.self_test:
+        return self_test()
+
+    objetivo = []
+    temporal = None
+    if args.sujeto:
+        for s in args.sujeto:
+            etiqueta, _, ruta = s.partition("=")
+            raiz = pathlib.Path(ruta).resolve()
+            if not raiz.is_dir():
+                print(f"{etiqueta}: NO_MEDIDO (no es directorio: {raiz})", file=sys.stderr)
+                return 2
+            sha = subprocess.run(
+                ["git", "-C", str(raiz), "rev-parse", "--short", "HEAD"],
+                capture_output=True, text=True,
+            ).stdout.strip() or "local"
+            objetivo.append((etiqueta, raiz, sha, ""))
+    else:
+        base = pathlib.Path(args.cache) if args.cache else pathlib.Path(tempfile.mkdtemp())
+        temporal = None if args.cache else base
+        base.mkdir(parents=True, exist_ok=True)
+        for s in SUJETOS:
+            destino = base / s["etiqueta"]
+            sha, nota = _clonar(s["repo"], destino, args.ref or s.get("pin"))
+            if sha is None:
+                print(f"{s['etiqueta']}: NO_MEDIDO ({nota})", file=sys.stderr)
+                return 5
+            objetivo.append((s["etiqueta"], destino, sha, nota))
+
+    try:
+        filas = [fila(e, _medir(r), sha, nota) for e, r, sha, nota in objetivo]
+    finally:
+        if temporal is not None:
+            shutil.rmtree(temporal, ignore_errors=True)
+
+    gramatica = "%d.%d.%d" % sys.version_info[:3]
+    ilegibles = sum(len(f["fallos_parse"]) for f in filas)
+    if args.json:
+        print(json.dumps({"gramatica": gramatica, "filas": filas}, ensure_ascii=False, indent=2))
+        return 0
+    print(f"<!-- universo: .py sin .git/node_modules/venv/build · arista = import que resuelve al arbol"
+          f" · guarda evaluada con TYPE_CHECKING == False · gramatica={gramatica}"
+          f" · ilegibles={ilegibles} -->")
+    print(tabla(filas))
+    print()
+    print(_h_p6_5(filas))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

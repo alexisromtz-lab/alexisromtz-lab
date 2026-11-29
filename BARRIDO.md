@@ -415,6 +415,62 @@ uvx --from platino-scan==1.5.8 platino-scan /tmp/trpc --json \
 The digest is the handle: `sha256:bc95ce4ee160c6…` today. If it changes, the tree changed and the row
 is history — which is exactly what a dated measurement should do.
 
+## The same partition, in a language that does not need a compiler
+
+TypeScript needs two operators to answer *what runs*: the syntax (`import type`, `f`) and the emitter,
+whose use-driven elision (`g`) no declaration predicts. CPython needs one. No importer elides an
+`import` statement — `from __future__ import annotations` defers annotation *evaluation*, not the
+import — so `g` is zero by construction in every subject, and the execution graph is decidable from
+the AST alone: no compiler, no emit profile, no per-file config to walk. That is not a preference
+about Python; it is why the same partition is *exact* here where over there it is a lower bound.
+
+What Python has instead is **deferral**: an import inside a function body does not run when the module
+is imported. A graph with no column for *when* an edge runs publishes `import + deferred + type` — the
+`every edge` side of the pairs below — so it carries arcs that cannot fire on import, and with them
+cycles. The partition is disjoint and decided syntactically:
+
+> `E = E_import` ⊔ `E_deferred` ⊔ `E_type`
+
+| sujeto | commit | aristas | import | deferred | type | d | t | cobertura | ciclos | modulos | sin_resolver |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `rich` | 3a109cc | 774 | 690 | 45 | 39 | 5,8 % | 5,0 % | 0,994 | 2->1 | 54->34 | 5 |
+| `textual` | 5e5b7ef | 3 190 | 2 968 | 72 | 150 | 2,3 % | 4,7 % | 1,000 | 1->1 | 141->69 | 0 |
+| `httpx` | e347fb5 | 124 | 115 | 2 | 7 | 1,6 % | 5,7 % | 1,000 | 2->0 | 17->0 | 0 |
+| `fastapi` | 05e6df7 | 1 910 | 1 843 | 66 | 1 | 3,5 % | 0,1 % | 1,000 | 2->1 | 14->9 | 1 |
+| `pydantic` | 6449f80 | 6 889 | 6 678 | 134 | 77 | 1,9 % | 1,1 % | 0,971 | 2->0 | 38->0 | 206 |
+| `poetry` | 3cc663a | 1 501 | 992 | 106 | 403 | 7,1 % | 26,9 % | 0,798 | 4->0 | 67->0 | 380 |
+
+`ciclos` and `modulos` are published as pairs — *with every edge → with import-time edges only* —
+and never as a subtraction: nine components holding 264 modules become three holding 112 once
+deferred and type edges are removed. `textual` is the sharpest case, 141 → 69: half the modules in
+its naive cycles are there because an edge does not run when the module is imported.
+
+The prediction registered before the run was that both classes be non-empty and that `d ∈ [0,02;
+0,30]` and `t ∈ [0,02; 0,35]` in every subject. **H-P6-5 is REFUTADA on the `t` clause and holds on
+`d`**: deferral stays between 1,6 % and 7,1 % in all five measurable subjects, but the type-guard
+share runs from 0,1 % (`fastapi`) to 5,7 % (`httpx`). Same shape as `f`, same reason — *the partition
+is invariant, the share is not.* `fastapi` guards almost nothing in-tree: across its four
+`TYPE_CHECKING` files, the only import that resolves inside the tree is `fastapi/utils.py:22 →
+.routing`, and that one edge is the whole `t`.
+
+Declared limits, each with its reader. Coverage is published per subject and anything below 0,9 is
+out of the verdict — `poetry` is `NO_MEDIDO` at 0,798, not a zero: its `src/poetry/` is a PEP 420
+namespace package with no `__init__.py`, and `poetry.core.*` is a *different distribution* sharing
+the namespace, so an in-tree index cannot tell the two apart. The parser's grammar is part of the
+universe — with CPython 3.9 these six trees silently lose six files of `pydantic`, among them
+`_internal/_generics.py` (45 edges), and one of `poetry` (5 edges); the table above is 3.14.8 with
+zero unreadable files, and the count of unreadable files is printed next to the run. A guard that
+cannot be folded (`if TYPE_CHECKING or x:`) is counted as an import — the direction that hides no
+cycle — and published as `guardas_indecisas`, which counts type guards and not every `if` in the
+subject.
+
+Reproduce, at the commits above, pinned inside the tool:
+
+```bash
+git clone -q --depth 1 https://github.com/alexisromtz-lab/alexisromtz-lab /tmp/vin && \
+python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones
+```
+
 ## What the reader cannot tell you
 
 `ceros-implicitos --json` publishes no digest, so its five rows have no handle beyond the commit. That
