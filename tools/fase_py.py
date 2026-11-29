@@ -412,6 +412,10 @@ def _medir(raiz: pathlib.Path) -> dict:
     # despues. Un destino fuera de el no existe para ejecutar nada.
     runtime = set(destinos["import"]) | set(destinos["deferred"])
     reservados = {d: n for d, n in destinos["type"].items() if d not in runtime}
+    # H-P6-7: la FORMA del codominio, no su cardinalidad. Si la masa de tipo se
+    # concentra en pocos destinos, `t` es su sombra proyectada sobre el arbol y no una
+    # propiedad del arbol; si esta repartida, `t` si habla del sujeto.
+    ranking = sorted(destinos["type"].items(), key=lambda kv: (-kv[1], kv[0]))
     return {
         "ficheros": len(modulos),
         "aristas": total,
@@ -426,6 +430,11 @@ def _medir(raiz: pathlib.Path) -> dict:
         "rho_reserva": (
             round(sum(reservados.values()) / cuenta["type"], 4) if cuenta["type"] else None
         ),
+        "t_top1": round(ranking[0][1] / cuenta["type"], 4) if cuenta["type"] else None,
+        "t_top3": (
+            round(sum(n for _, n in ranking[:3]) / cuenta["type"], 4) if cuenta["type"] else None
+        ),
+        "t_ranking": ranking[:3],
         "ciclos_todas": len(c_todas),
         "modulos_todas": sum(len(c) for c in c_todas),
         "ciclos_import": len(c_import),
@@ -508,6 +517,56 @@ def _h_p6_5(filas) -> str:
     return (
         f"H-P6-5 REFUTADA: {detalle}. La refutacion nombra el sujeto y la clausula;"
         " una banda que se mueve es dato, no ruido." + cola
+    )
+
+
+def tabla_top(filas) -> str:
+    """La forma del codominio: los tres destinos que mas superficie de tipo reciben."""
+    cab = "| sujeto | destino | ocurrencias | del total de tipo | top-3 |"
+    sep = "|---" * 5 + "|"
+    lineas = [cab, sep]
+    for f in filas:
+        if not f["type"]:
+            lineas.append(f"| `{f['sujeto']}` | — | 0 | — | — |")
+            continue
+        for i, (destino, n) in enumerate(f["t_ranking"]):
+            cola = "" if i else f" {f['t_top3'] * 100:.1f} %"
+            lineas.append(
+                f"| `{f['sujeto']}` | `{destino}` | {n} | {n / f['type'] * 100:.1f} % |{cola} |"
+            )
+    return "\n".join(lineas)
+
+
+def _h_p6_7(filas) -> str:
+    """Veredicto de H-P6-7: `t` es una propiedad del arbol, o la sombra de unos pocos.
+
+    Pre-registro, declarado ANTES de correr la cohorte: en `poetry` la masa de tipo se
+    concentra — los tres primeros destinos reciben >= 0,50 de E_type. Falsador: < 0,25,
+    que es masa repartida y devuelve `t` al arbol como propiedad. La banda [0,25; 0,50)
+    es predicha-fallida y no se redondea: se publica con su nombre.
+    """
+    poe = next((f for f in filas if f["sujeto"] == "poetry"), None)
+    if poe is None or not poe.get("t_top3"):
+        return "H-P6-7 NO_MEDIDO: el sujeto `poetry` no esta en la cohorte o no tiene aristas de tipo."
+    top3 = poe["t_top3"]
+    cifra = (
+        f"top3(poetry)={top3:.4f} sobre {poe['type']} aristas de tipo en"
+        f" {poe['t_destinos']} destinos ({poe['t_ranking'][0][0]} sola lleva {poe['t_top1'] * 100:.1f} %)"
+    )
+    if top3 < 0.25:
+        return (
+            f"H-P6-7 REFUTADA (falsador disparado): {cifra}. La masa esta repartida: `t`"
+            " si es una propiedad del arbol y no la sombra de un nucleo."
+        )
+    if top3 < 0.50:
+        return (
+            f"H-P6-7 REFUTADA POR COTA: {cifra}, fuera de la banda [0,50; 1]. La"
+            " direccion es la predicha y la magnitud no: queda como tendencia."
+        )
+    return (
+        f"H-P6-7 CONFIRMADA: {cifra}. `t` es la sombra de pocos destinos proyectada"
+        " sobre el arbol, y se publica con ellos: la cuota sin el ranking no dice"
+        " donde tocar el codigo."
     )
 
 
@@ -746,6 +805,18 @@ def self_test() -> int:
             "H-P6-6 NO_MEDIDO EN COBERTURA")))
         ok.append(("hp66-sin-sujeto", _h_p6_6([{**p, "sujeto": "rich"}]).startswith("H-P6-6 NO_MEDIDO:")))
 
+        # H-P6-7: la forma del codominio. El ranking ordena por ocurrencias y `top3`
+        # suma los tres mayores; el gate no redondea su banda muerta hacia arriba.
+        ok.append(("top3-forma", m["t_top1"] == 0.3333 and m["t_top3"] == 1.0))
+        ok.append(("top3-ranking-ordena",
+                   [d for d, _ in m["t_ranking"]] == ["difiere", "mixto", "solo_tipos"]))
+        pk = {"sujeto": "poetry", "type": 100, "t_destinos": 40, "t_top1": 0.4,
+              "t_top3": 0.6, "t_ranking": [("poetry.core.a", 40)]}
+        ok.append(("hp67-confirma", _h_p6_7([pk]).startswith("H-P6-7 CONFIRMADA")))
+        ok.append(("hp67-falsador", "REFUTADA (falsador" in _h_p6_7([{**pk, "t_top3": 0.2}])))
+        ok.append(("hp67-banda-muerta", "REFUTADA POR COTA" in _h_p6_7([{**pk, "t_top3": 0.35}])))
+        ok.append(("hp67-sin-sujeto", _h_p6_7([{**pk, "sujeto": "rich"}]).startswith("H-P6-7 NO_MEDIDO:")))
+
         # El universo lo recorta el parser: un fichero ilegible se publica, no se calla.
         (corriente / "roto.py").write_text("def f(:\n")
         m = _medir(corriente)
@@ -862,6 +933,10 @@ def main() -> int:
         print(tabla_destino(filas))
         print()
         print(_h_p6_6(filas))
+        print()
+        print(tabla_top(filas))
+        print()
+        print(_h_p6_7(filas))
         return 0
     print(_h_p6_5(filas))
     return 0

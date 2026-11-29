@@ -297,6 +297,21 @@ class TablaPublicada(unittest.TestCase):
         self.assertIn("0.3598", veredicto)
         self.assertIn("REFUTADA", (RAIZ / "BARRIDO.md").read_text(encoding="utf-8"))
 
+    def test_5_forma_del_codominio_publicada_igual_a_la_medida(self):
+        filas = self._tabla("| sujeto | destino que más recibe | ocurrencias | de `E_type` | top-3 |")
+        self.assertEqual([f[0] for f in filas], [x["sujeto"] for x in self.carga["filas"]])
+        for celda, medido in zip(filas, self.carga["filas"]):
+            destino, n = medido["t_ranking"][0]
+            self.assertEqual(celda[1], destino, celda[0])
+            self.assertEqual(int(celda[2]), n, celda[0])
+            self.assertAlmostEqual(self._num(celda[3]), n / medido["type"], delta=6e-4, msg=celda[0])
+            self.assertAlmostEqual(self._num(celda[4]), medido["t_top3"], delta=6e-4, msg=celda[0])
+
+    def test_6_h_p6_7_confirmada_y_nombrada(self):
+        veredicto = f._h_p6_7(self.carga["filas"])
+        self.assertTrue(veredicto.startswith("H-P6-7 CONFIRMADA"), veredicto)
+        self.assertIn("tests.types", veredicto)
+
 
 if __name__ == "__main__":
     unittest.main()
