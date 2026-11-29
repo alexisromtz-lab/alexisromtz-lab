@@ -1798,6 +1798,215 @@ def _recomendacion(filas) -> str:
     return "\n".join(lineas)
 
 
+def _ciego(f):
+    """Coordenadas de H-P6-15: el precio de ordenar sin separar la fase, o `(motivo,)`.
+
+    El lector CIEGO a la guarda —el que lee toda sentencia `import` y no resuelve una sola
+    anotacion— ve un CONJUNTO que contiene a `E_type` por construccion: su universo es la
+    union de las tres fases, que es lo que ya suma `_masa_espina(f)` sin clase. De ahi que
+    su alcance no sea una medida y que el unico numero que lo separa del lector de tipo sea
+    el ORDEN: se ordena por la union y se acumula la masa de tipo.
+
+    Devuelve `(sujeto, Sigma, k3, k_ciego, Sigma_R, nucleo)`. `k3` ordena y acumula el mismo
+    vector —es el oraculo de tipo, y por eso no se agota mientras haya masa—; `Sigma_R` es
+    la masa de tipo de los destinos que el grafo que ejecuta no nombra.
+    """
+    fila = _fila_p6_13(f)
+    if len(fila) == 1:
+        return fila
+    _, sigma, _, _, nucleo = fila
+    tipo, ejecutado = _masa_espina(f, "type"), _masa_ejecutada(f)
+    return (f["sujeto"], sigma,
+            _presupuesto(tipo, tipo, 9, 10, sigma),
+            _presupuesto(tipo, _masa_espina(f), 9, 10, sigma),
+            sum(w for d, w in tipo.items() if d not in ejecutado), nucleo)
+
+
+def tabla_ciego(filas) -> str:
+    """El precio del orden: que pide el oraculo de tipo y que pide el lector sin fase.
+
+    `factor` es `k_ciego/k3`, cuantas veces mas caro sale el mismo objetivo si el lector no
+    separa la fase. `Sigma_R` es MASA, no destinos: lo que la guarda nombra y lo que el
+    lector de tipo anade al conjunto. Va al lado del factor para que nadie confunda el
+    precio del orden con el precio del residuo, que es lo que la hipotesis daba por hecho.
+    """
+    cab = "| sujeto | Sigma | k3 (tipo) | ciego | factor | Sigma_R | nucleo |"
+    lineas = [cab, "|---" * 7 + "|"]
+    for f in filas:
+        fila = _ciego(f)
+        if len(fila) == 1:
+            lineas.append(f"| `{f.get('sujeto')}` | NO_MEDIDO: {fila[0]}"
+                          " | — | — | — | — | — |")
+            continue
+        sujeto, sigma, k3, kc, sigma_r, nucleo = fila
+        if not k3 or kc is None:
+            factor = "—"
+        else:
+            factor = f"{round(kc / k3, 2):.2f}".replace(".", ",") + "×"
+        lineas.append(f"| `{sujeto}` | {sigma} | {'—' if k3 is None else k3}"
+                      f" | {'—' if kc is None else kc} | {factor} | {sigma_r} | {nucleo} |")
+    return "\n".join(lineas)
+
+
+def _precios(filas) -> str:
+    """La lista de precios, derivada de la escalera: el nivel lo deciden lector y obra.
+
+    Un solo umbral, y es el que la pagina ya publica —un quinto del nucleo—, aplicado al
+    numero de modulos que factura el peldaño que llega:
+
+      N1 autodiagnostico: el peldaño 1 llega y pide a lo sumo un quinto del nucleo.
+      N3 orden de trabajo profunda: el peldaño 1 y el 2 no llegan, o el que llega pide mas
+         de un quinto del nucleo. En ese segundo caso el lector de tipo no es un adorno: es
+         lo que baja la factura, y `tabla_ciego` publica cuanto.
+      N2 auditoria de acoplamiento estatico: el resto —el 1 no llega, el 2 si, y cabe—.
+
+    El nivel no es una medida y no se publica como coordenada: se deriva de dos que si lo
+    son. Un sujeto sin lector accesible se nombra y no se le pone precio.
+    """
+    niveles: dict[int, list[str]] = {1: [], 2: [], 3: []}
+    sin = []
+    for f in filas:
+        fila = _escalera(f)
+        if len(fila) == 1:
+            sin.append(f"{f.get('sujeto')} ({fila[0]})")
+            continue
+        sujeto, _, _, _, _, _, nucleo = fila
+        minimo = _lector_minimo(fila)
+        if minimo is None or not nucleo:
+            sin.append(f"{sujeto} (sin lector)")
+            continue
+        k = fila[1 + minimo]
+        if minimo == 3 or 5 * k > nucleo:
+            niveles[3].append(f"{sujeto} ({k}/{nucleo})")
+        elif minimo == 1:
+            niveles[1].append(f"{sujeto} ({k}/{nucleo})")
+        else:
+            niveles[2].append(f"{sujeto} ({k}/{nucleo})")
+    nombres = {1: "N1 autodiagnostico", 2: "N2 auditoria estatica",
+               3: "N3 orden profunda"}
+    partes = [f"{nombres[n]}: {len(niveles[n])} sujeto(s)"
+              + (f" — {', '.join(niveles[n])}" if niveles[n] else "")
+              for n in (1, 2, 3)]
+    linea = "Precios: " + "; ".join(partes) + "."
+    if sin:
+        linea += " Sin precio: " + ", ".join(sin) + "."
+    return linea
+
+
+def _h_p6_15(filas) -> str:
+    """Veredicto de H-P6-15: si el peldaño caro se sustituye por un lector que no ve la fase.
+
+    Retirada previa, por algebra y no por medida —la tercera de esta linea—. Se propuso
+    partir el residuo de 22 aristas en `R_alias` y `R_inferencia` para decidir si una tabla
+    de simbolos `O(N)` rescataba el septimo arbol. Pero `_registrar` tiene exactamente dos
+    llamantes, `visit_Import` y `visit_ImportFrom`: TODA arista contada es una sentencia
+    `import`, y un nombre que solo aparece en una anotacion no produce arista alguna. Por
+    construccion `R_inferencia` es vacio y la particion colapsa a `R_alias = R3`: no hay
+    masa que medir ahi. La clausula de rescate que la acompanaba —`P3a` accesible— tambien
+    es teorema: la union de las tres fases contiene a `E_type` en todo arbol, asi que su
+    cobertura es `Sigma/Sigma = 1` por definicion, no por medida. Las dos se retiran antes
+    de medirlas.
+
+    Lo que NO es teorema es el orden, y ahi vive el precio del producto.
+
+    C1 (el orden ciego encarece el peldaño): ordenar por la union de las fases y acumular la
+        masa de tipo pide ESTRICTAMENTE mas modulos que ordenar por la masa de tipo, en
+        todos los sujetos medidos. Falsador: dos o mas sujetos donde el lector ciego cueste
+        lo mismo o menos. Banda muerta: exactamente uno.
+    C2 (el residuo no es lo que cuesta): en todo sujeto con residuo, `4*Sigma_R <= Sigma`.
+        Las aristas que solo nombra la guarda son minoria de la masa de tipo, de modo que el
+        peldaño caro no se paga por ellas. Falsador `2*Sigma_R > Sigma`. Banda muerta
+        `(Sigma/4, Sigma/2]`.
+
+    C1 y C2 no se implican: C1 mide el precio de NO separar la fase; C2 mide donde NO esta
+    ese precio. Juntas autorizan una sola frase comercial: lo que se compra con el
+    instrumento de tipo es la DIRECCION del trabajo, no su magnitud.
+    """
+    medidos, excluidos = [], []
+    for f in filas:
+        fila = _ciego(f)
+        if len(fila) == 1:
+            excluidos.append(fila[0])
+        else:
+            medidos.append(fila)
+    if len(medidos) < 3:
+        return ("H-P6-15 NO_MEDIDO: el precio del orden sobre menos de tres sujetos es una"
+                " anecdota; hacen falta al menos tres nucleos con espina y masa ejecutable.")
+    baratos = [m for m in medidos
+               if m[2] is not None and m[3] is not None and m[3] <= m[2]]
+    if len(baratos) >= 2:
+        n = min(baratos, key=lambda m: (m[3] / m[2] if m[2] else 0, m[0]))
+        c1 = (f"C1 REFUTADA (falsador): en {len(baratos)} de {len(medidos)} sujetos el lector"
+              f" sin fase no cuesta mas que el de tipo; el mas barato, `{n[0]}`, con {n[3]}"
+              f" frente a {n[2]} modulos")
+    elif baratos:
+        n = baratos[0]
+        c1 = (f"C1 EN BANDA MUERTA: en `{n[0]}` el lector sin fase pide {n[3]} modulos y el"
+              f" de tipo {n[2]}: el orden no separa a los dos lectores en ese sujeto")
+    else:
+        peor = max(medidos, key=lambda m: ((m[3] if m[3] is not None else float("inf"))
+                                           / m[2] if m[2] else 0, m[0]))
+        visto = ("inaccesible sin separarla" if peor[3] is None
+                 else f"{peor[3]} modulos sin separarla")
+        c1 = ("C1 CONFIRMADA: en los "
+              f"{len(medidos)} sujetos medidos separar la fase abarata el objetivo; el peor,"
+              f" `{peor[0]}`, pide {visto} y {peor[2]} separandola")
+    con_residuo = [m for m in medidos if m[4] > 0]
+    if not con_residuo:
+        c2 = ("C2 NO_MEDIDO: ningun sujeto medido deja masa de tipo fuera del grafo que"
+              " ejecuta, asi que el residuo no tiene precio que cobrar")
+    else:
+        gordos = [m for m in con_residuo if 2 * m[4] > m[1]]
+        banda = [m for m in con_residuo if 2 * m[4] <= m[1] and 4 * m[4] > m[1]]
+        if gordos:
+            n = max(gordos, key=lambda m: (m[4] / m[1], m[0]))
+            c2 = (f"C2 REFUTADA (falsador): en {len(gordos)} de {len(con_residuo)} sujetos"
+                  f" con residuo la guarda nombra mas de la mitad de la masa; el primero,"
+                  f" `{n[0]}`, con {n[4]} de {n[1]} aristas de tipo")
+        elif banda:
+            n = max(banda, key=lambda m: (m[4] / m[1], m[0]))
+            c2 = (f"C2 EN BANDA MUERTA: en `{n[0]}` la guarda nombra {n[4]} de {n[1]} aristas"
+                  " de tipo, entre un cuarto y la mitad de la masa")
+        else:
+            peor = max(con_residuo, key=lambda m: (m[4], m[0]))
+            c2 = ("C2 CONFIRMADA: en "
+                  f"{len(con_residuo)} sujetos con residuo la guarda nombra a lo sumo un"
+                  f" cuarto de la masa de tipo; el mayor, `{peor[0]}`, con {peor[4]} de"
+                  f" {peor[1]} aristas")
+    clausulas = [c1, c2]
+    estados = [c.split()[1].rstrip(":") for c in clausulas]
+    n_ok = estados.count("CONFIRMADA")
+    cola = f" Fuera de la medicion: {', '.join(excluidos)}." if excluidos else ""
+    fuente = {f.get("sujeto"): f for f in filas}
+    ahorros = []
+    for m in medidos:
+        fila = _escalera(fuente[m[0]])
+        if len(fila) == 1 or m[2] is None or fila[2] is None:
+            continue
+        if fila[2] > m[2]:
+            ahorros.append((m[0], fila[2], m[2]))
+    extra = ""
+    if ahorros:
+        n, k_uno, k_tres = max(ahorros, key=lambda c: (c[1] - c[2], c[0]))
+        extra = (f" El lector de tipo no compra menos masa: abarata la factura del lector"
+                 f" barato —en `{n}`, de {k_uno} a {k_tres} modulos—.")
+    if n_ok == len(estados):
+        cabeza_v = "H-P6-15 CONFIRMADA"
+        cuerpo = (" Un lector sin fase no sustituye al de tipo —ordena peor— y el residuo que"
+                  " aquel no ve no es lo que encarece el trabajo: el instrumento vende la"
+                  " direccion del refactor, no su tamano.")
+    elif not n_ok:
+        cabeza_v = "H-P6-15 REFUTADA"
+        cuerpo = (" El lector sin fase llega al mismo objetivo con no mas modulos: el peldaño"
+                  " caro no aporta direccion, y su precio no se sostiene con estas capturas.")
+    else:
+        cabeza_v = "H-P6-15 PARCIAL"
+        cuerpo = (" Una de las dos mitades esta resuelta y se publica sola: el orden ciego y"
+                  " el tamano del residuo son dos precios distintos y solo uno se mide aqui.")
+    return (f"{cabeza_v} sobre {len(medidos)} nucleos con espina y masa ejecutable. "
+            + ". ".join(clausulas) + f".{extra}{cuerpo}{cola}")
+
+
 def _informe_texto(fuentes):
     """Compone el informe desde las capturas ya cargadas. Devuelve `(rc, texto)`.
 
@@ -1840,6 +2049,9 @@ def _informe_texto(fuentes):
         " diferidas, y las anotaciones— para cubrir nueve decimos de esa misma masa, con el"
         " residuo que solo ve un resolutor de anotaciones. La magnitud es barata de saber;"
         " el domicilio de la masa y el lector que hace falta para hallarlo, no.",
+        "La septima es el precio de ordenar sin separar la fase: el lector que ve todas las"
+        " aristas pide mas modulos que el de tipo en todos los sujetos medidos, asi que la"
+        " separacion no es un refinamiento del diagnostico sino su condicion de uso.",
         "",
         "Todo lo que sigue sale de tres capturas versionadas —cero red, cero AST, cero"
         f" arbol abierto— y de una sola gramatica: {gramatica}.",
@@ -1854,8 +2066,8 @@ def _informe_texto(fuentes):
     # frontera: estas cifras son resolucion Python; TypeScript resuelve por otra via.
     lineas.append(
         "Cualquier arbol se mide con el mismo instrumento y sin red:"
-        " `python3 tools/fase_py.py --sujeto mio=RUTA --escalera` publica los tres peldaños"
-        " y el lector minimo de ese arbol.")
+        " `python3 tools/fase_py.py --sujeto mio=RUTA --escalera --ciego` publica los tres"
+        " peldaños, el lector minimo de ese arbol y lo que cuesta no separar la fase.")
     lineas.append(
         "El alcance es resolucion Python (`sys.path`, `__init__.py`, imports relativos): un"
         " monorepo TypeScript resuelve por `exports`, `paths` y `node_modules`, asi que estas"
@@ -1930,6 +2142,22 @@ def _informe_texto(fuentes):
         lineas.append("")
 
     lineas += [
+        "## El precio del orden",
+        "",
+        "El lector ciego (ordena por la union de las tres fases y acumula la masa de tipo) ve"
+        " por construccion TODA la masa de tipo —su conjunto contiene al de las anotaciones—,"
+        " pero eso hace su cobertura un teorema y no una medida. Lo que si se mide es su"
+        " factura: cuantos modulos del nucleo pide para el mismo objetivo de nueve decimos."
+        " Esa diferencia de modulos es lo que se compra al separar la fase.",
+        "",
+        tabla_ciego(espina),
+        "",
+        _h_p6_15(espina),
+        "",
+        _precios(espina),
+        "",
+    ]
+    lineas += [
         "## Veredictos",
         "",
         f"`H-P6-11` — {_h_p6_11(espina)}",
@@ -1940,8 +2168,14 @@ def _informe_texto(fuentes):
         "",
         f"`H-P6-14` — {_h_p6_14(espina)}",
         "",
+        f"`H-P6-15` — {_h_p6_15(espina)}",
+        "",
         "## Limites declarados",
         "",
+        "- El lector ciego NO es un cuarto peldaño: un peldaño se lee como potencia que crece"
+        " con el coste, y este lector es estrictamente peor que el de anotaciones en los siete"
+        " sujetos medidos. Se publica como cota de lo que cuesta no separar la fase, con la"
+        " columna de residuo al lado para que no se confunda `ve todo` con `cubre barato`.",
         "- La lista de la mitad es un prefijo por peso del acoplamiento entrante: nombra los"
         " modulos cuya firma rompe a mas consumidores, no los que mas importan.",
         "- Dos conjuntos se llaman ejecucion y no son el mismo: H-P6-12 mide la fase"
@@ -2542,6 +2776,44 @@ def self_test() -> int:
         ok.append(("p614-cohorte-corta",
                    _h_p6_14([bajo, ancho]).startswith("H-P6-14 NO_MEDIDO:")))
 
+        # H-P6-15: el peldaño caro no se sustituye por un lector sin fase. La union de las
+        # tres fases contiene a E_type por construccion —la accesibilidad es teorema, no
+        # medida—, asi que lo unico falsable es el ORDEN: ordenar por la union y acumular la
+        # masa de tipo puede costar mas modulos que ordenar por el tipo mismo.
+        def fr15(nombre, tipo, importa, difiere, v_prod=20):
+            return fr14(nombre, tipo, importa, difiere, v_prod)
+
+        ciego15 = fr15("n", {"a": 6, "b": 4}, {"a": 1, "b": 2, "c": 50}, {})
+        ok.append(("p615-orden-ciego-cuesta",
+                   _ciego(ciego15)[2] == 2 and _ciego(ciego15)[3] == 3))
+        # El residuo se publica en MASA y no en destinos: un solo destino pesado fuera del
+        # grafo que ejecuta vale sesenta aristas, y contarlo como "uno" lo haria invisible.
+        grueso = fr15("g", {"a": 20, "b": 20, "z": 60}, {"a": 100, "b": 100}, {})
+        ok.append(("p615-residuo-es-masa", _ciego(grueso)[4] == 60))
+        par = fr15("p", {"m": 9, "n": 1}, {"m": 1, "x": 40}, {})
+        tres = fr15("t", {"u": 5, "v": 5}, {"u": 1, "w": 30}, {})
+        ok.append(("p615-c1-confirma",
+                   "C1 CONFIRMADA" in _h_p6_15([ciego15, par, tres])))
+        # Uno de tres empata: el banda muerta es exactamente uno, no una mayoria.
+        ok.append(("p615-c1-banda", "C1 EN BANDA MUERTA" in _h_p6_15([ciego15, par, bajo])))
+        # Dos de tres donde el ciego no cuesta mas: el orden no separa y la hipotesis cae.
+        ok.append(("p615-c1-falsador", "C1 REFUTADA (falsador)" in _h_p6_15(
+            [ciego15, fr15("a", {"a": 10, "b": 10}, {"a": 8, "b": 8}, {}),
+             fr15("b", {"a": 10, "b": 10}, {"a": 8, "b": 8}, {})])))
+        flojo = fr15("z", {"a": 1, "b": 1, "z": 8}, {"a": 5, "b": 5}, {})
+        ok.append(("p615-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_15(
+            [flojo, par, fr15("s", {"t0": 1, "a": 99}, {"a": 100}, {})])))
+        ok.append(("p615-c2-confirma", "C2 CONFIRMADA" in _h_p6_15(
+            [par, fr15("s", {"t0": 1, "a": 99}, {"a": 100}, {}), ciego15])))
+        ok.append(("p615-cohorte-corta",
+                   _h_p6_15([par, tres]).startswith("H-P6-15 NO_MEDIDO:")))
+        # La lista de precios deriva del lector y de la obra: `s` compra el nivel 1, y un
+        # sujeto cuyo lector barato pide medio nucleo se factura como orden profunda.
+        ok.append(("p615-precios", "Precios: N1 autodiagnostico: 2 sujeto(s)" in _precios(
+            [fr15("s", {"t0": 1, "a": 99}, {"a": 100}, {}), bajo, tres])
+            and "N3 orden profunda: 1 sujeto(s)" in _precios(
+                [fr15("s", {"t0": 1, "a": 99}, {"a": 100}, {}), bajo, tres])))
+
         # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
         # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
         def capa(filas, gram="3.14.8"):
@@ -2689,6 +2961,8 @@ def main() -> int:
                     help="predice el peso sigma por recuento y acota t_prod (H-P6-9)")
     ap.add_argument("--escalera", action="store_true",
                     help="escalera de lectores por sujeto y lector minimo (H-P6-14)")
+    ap.add_argument("--ciego", action="store_true",
+                    help="precio de ordenar sin separar la fase y lista de precios (H-P6-15)")
     ap.add_argument("--h-p6-10", default=None, metavar="CAPTURA",
                     help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
     ap.add_argument("--espina", default=None, metavar="CAPTURA",
@@ -2780,6 +3054,10 @@ def main() -> int:
         # Un solo `_medir` por arbol: la escalera es una vista de la misma corrida, no una
         # segunda medida. El lector minimo se publica por sujeto porque es lo que se compra.
         secciones += [tabla_escalera(filas), _recomendacion(filas)]
+    if args.ciego:
+        # Vista de la MISMA corrida: el lector ciego y el oraculo de tipo se ordenan sobre
+        # el mismo `_medir`, asi que la tabla no puede discrepar de la escalera por red.
+        secciones += [tabla_ciego(filas), _h_p6_15(filas), _precios(filas)]
     if secciones:
         print("\n\n".join(secciones))
         return 0

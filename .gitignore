@@ -4,3 +4,8 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Empaquetado (`uvx --from .`): el artefacto de build se genera aqui y no se versiona.
+build/
+dist/
+*.egg-info/
