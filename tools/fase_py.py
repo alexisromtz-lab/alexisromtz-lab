@@ -48,6 +48,15 @@ que se ejecuta —de importacion o diferida, porque la diferida se ejecuta al ll
 `rho_reserva` es la fraccion de aristas de tipo cuyo destino queda FUERA de el. Decide
 si `t` mide superficie de tipos reservada o solo una convencion de importacion.
 
+Particion de dominio (`t_prod`, H-P6-8). V = V_prod u V_test, donde V_test son los ficheros
+de ORIGEN cuya ruta cae bajo un directorio `tests`/`test` o cuyo nombre es `conftest.py`,
+`test_*.py` o `*_test.py`. El corte es por origen —cada arista tiene un unico origen—, asi
+que la particion es EXACTA y se verifica, no se asume: origen_prod + origen_test == aristas
+y tipo_prod + tipo_test == type. Como `t` = type/aristas, `t` es la media ponderada de
+`t_prod` y `t_test` con peso sigma = origen_test/aristas. Una sola cifra colapsa tres
+numeros: no distingue un nucleo tipado de un arbol de pruebas tipado, y `t_prod` es la
+parte que si habla de lo que se envia.
+
 Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
 `TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
 ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
@@ -104,6 +113,20 @@ CLASES = ("import", "deferred", "type")
 
 def _podado(ruta: pathlib.Path, raiz: pathlib.Path) -> bool:
     return any(p in PODADOS or p.endswith(".egg-info") for p in ruta.relative_to(raiz).parts)
+
+
+def _es_test(ruta: pathlib.Path, raiz: pathlib.Path) -> bool:
+    """¿El ORIGEN es codigo de pruebas? Se decide por ruta, no por contenido.
+
+    Un directorio `tests`/`test` en cualquier nivel, o un nombre `conftest.py`,
+    `test_*.py` o `*_test.py`. Es una definicion, no un juicio: por eso se publica
+    junto a `t_prod` y quien discrepe puede recalcularla con su propio criterio.
+    """
+    partes = ruta.relative_to(raiz).parts
+    if any(p in ("tests", "test") for p in partes[:-1]):
+        return True
+    nombre = partes[-1]
+    return nombre == "conftest.py" or nombre.startswith("test_") or nombre.endswith("_test.py")
 
 
 def verdad_runtime(test: ast.expr):
@@ -373,6 +396,10 @@ def _medir(raiz: pathlib.Path) -> dict:
     indecisas = 0
     p563 = 0
     fallos: list[str] = []
+    # Particion de dominio por ORIGEN (H-P6-8): ocurrencias, no aristas deduplicadas,
+    # para que `t_prod` sea comparable a `t` — mismo denominador que la columna `type`.
+    origen = {"prod": 0, "test": 0}
+    tipo = {"prod": 0, "test": 0}
     for nombre in sorted(modulos):
         ruta = modulos[nombre]
         try:
@@ -382,6 +409,9 @@ def _medir(raiz: pathlib.Path) -> dict:
             continue
         lector = Lector(nombre, ruta.name == "__init__.py", modulos, topes, bases)
         lector.visit(arbol)
+        clase_dominio = "test" if _es_test(ruta, raiz) else "prod"
+        origen[clase_dominio] += sum(lector.cuenta.values())
+        tipo[clase_dominio] += lector.cuenta["type"]
         for c in CLASES:
             cuenta[c] += lector.cuenta[c]
             for d, n in lector.destinos[c].items():
@@ -425,6 +455,12 @@ def _medir(raiz: pathlib.Path) -> dict:
         "d": round(cuenta["deferred"] / total, 4) if total else None,
         "t": round(cuenta["type"] / total, 4) if total else None,
         "sobreconteo": round((cuenta["deferred"] + cuenta["type"]) / total, 4) if total else None,
+        "origen_prod": origen["prod"],
+        "origen_test": origen["test"],
+        "tipo_prod": tipo["prod"],
+        "tipo_test": tipo["test"],
+        "t_prod": round(tipo["prod"] / origen["prod"], 4) if origen["prod"] else None,
+        "t_test": round(tipo["test"] / origen["test"], 4) if origen["test"] else None,
         "t_destinos": len(destinos["type"]),
         "t_only": len(reservados),
         "rho_reserva": (
@@ -624,6 +660,84 @@ def _h_p6_6(filas) -> str:
     )
 
 
+def tabla_origen(filas) -> str:
+    """El dominio partido: cuanto de `t` lo pone el arbol de pruebas."""
+    cab = "| sujeto | origen_test | t | t_prod | t_test |"
+    sep = "|---" * 5 + "|"
+    lineas = [cab, sep]
+    for f in filas:
+        sigma = f["origen_test"] / f["aristas"] if f["aristas"] else None
+        lineas.append(
+            f"| `{f['sujeto']}` | {_pct(sigma)} | {_pct(f['t'])} | {_pct(f['t_prod'])}"
+            f" | {_pct(f['t_test'])} |"
+        )
+    return "\n".join(lineas)
+
+
+def _h_p6_8(filas) -> str:
+    """Veredicto de H-P6-8: `t` habla del nucleo que se envia, o del arbol de pruebas.
+
+    Pre-registro, escrito ANTES de correr la cohorte sobre los clones ya cacheados:
+
+    C1 (mezcla):  t_test(poetry) > t_prod(poetry) + 0,05 — la densidad de tipo vive en
+                  el arbol de pruebas. Falsador: t_test <= t_prod. Banda muerta (0; 0,05].
+    C2 (residuo): t_prod(poetry) < 0,20 — descontado V_test, el nucleo no llega a una
+                  quinta parte. Falsador: > 0,25. Banda muerta [0,20; 0,25].
+
+    Las dos clausulas se publican por separado y con su banda: una prediccion que se
+    queda corta es tendencia, no ley, y no se redondea hacia arriba. Se exige cobertura:
+    con un universo incompleto el veredicto es NO_MEDIDO, no un cero.
+    """
+    poe = next((f for f in filas if f["sujeto"] == "poetry"), None)
+    if poe is None or poe.get("t_prod") is None or poe.get("t_test") is None:
+        return ("H-P6-8 NO_MEDIDO: el sujeto `poetry` no esta en la cohorte o le falta"
+                " alguno de los dos origenes.")
+    if poe["cobertura"] is None or poe["cobertura"] < 0.9 or poe.get("fallos_parse"):
+        return (
+            f"H-P6-8 NO_MEDIDO EN COBERTURA ({poe['cobertura']}): t_prod(poetry)="
+            f"{poe['t_prod']:.4f} medido sobre el subgrafo resuelto. No se emite veredicto"
+            " sobre un universo incompleto."
+        )
+    prod, prue = poe["t_prod"], poe["t_test"]
+    delta = prue - prod
+    if delta <= 0:
+        c1 = f"C1 REFUTADA (falsador): t_test={prue:.4f} <= t_prod={prod:.4f}"
+    elif delta <= 0.05:
+        c1 = f"C1 REFUTADA POR COTA: t_test-t_prod={delta:.4f}, en (0; 0,05]"
+    else:
+        c1 = f"C1 CONFIRMADA: t_test={prue:.4f} = t_prod={prod:.4f} + {delta:.4f}"
+    if prod > 0.25:
+        c2 = f"C2 REFUTADA (falsador): t_prod={prod:.4f} > 0,25"
+    elif prod >= 0.20:
+        c2 = f"C2 REFUTADA POR COTA: t_prod={prod:.4f}, en [0,20; 0,25]"
+    else:
+        c2 = f"C2 CONFIRMADA: t_prod={prod:.4f} < 0,20"
+    n_ok = sum(x.startswith(("C1 CONFIRMADA", "C2 CONFIRMADA")) for x in (c1, c2))
+    sigma = poe.get("origen_test", 0) / poe["aristas"] if poe["aristas"] else 0.0
+    if n_ok == 2:
+        cabeza = "H-P6-8 CONFIRMADA"
+        cola = (
+            " `t` es una mezcla y su peso es el tamano del arbol de pruebas: la cuota sin"
+            " `t_prod` le atribuye al nucleo lo que puso el arnes."
+        )
+    elif n_ok == 0:
+        cabeza = "H-P6-8 REFUTADA"
+        cola = (
+            " El arbol de pruebas no infla la cuota: `t` ya hablaba del nucleo, y la"
+            " particion de dominio no aporta un segundo eje."
+        )
+    else:
+        cabeza = "H-P6-8 PARCIAL"
+        cola = (
+            " Las clausulas no caen juntas: se publica cada una con su banda y `t` se lee"
+            " como par (cuota, origen), no como escalar."
+        )
+    return (
+        f"{cabeza} sobre {poe['aristas']} aristas de `poetry`, sigma={sigma:.4f} de origen"
+        f" prueba y {poe['type']} aristas de tipo. {c1}. {c2}.{cola}"
+    )
+
+
 def _sha(destino: pathlib.Path):
     r = subprocess.run(
         ["git", "-C", str(destino), "rev-parse", "--short", "HEAD"],
@@ -775,6 +889,38 @@ def self_test() -> int:
         ok.append(("rho-reserva", m["type"] == 3 and m["t_only"] == 1 and m["rho_reserva"] == 0.3333))
         ok.append(("rho-vacio", _medir(vacio)["rho_reserva"] is None))
 
+        # H-P6-8: el dominio se parte por ORIGEN y la particion es exacta — se verifica,
+        # no se asume. `conftest.py` cuenta como prueba aunque viva en la raiz.
+        dom = raiz / "dom"
+        (dom / "tests").mkdir(parents=True)
+        (dom / "__init__.py").write_text("")
+        (dom / "nucleo.py").write_text("Valor = 1\nTipo = int\nDos = 2\n")
+        (dom / "usa.py").write_text(
+            "from .nucleo import Valor\n"
+            "if TYPE_CHECKING:\n"
+            "    from .nucleo import Tipo\n"
+        )
+        (dom / "tests" / "__init__.py").write_text("")
+        (dom / "tests" / "test_usa.py").write_text(
+            "from nucleo import Valor\n"
+            "if TYPE_CHECKING:\n"
+            "    from nucleo import Tipo\n"
+            "    from nucleo import Dos\n"
+        )
+        (dom / "conftest.py").write_text(
+            "if TYPE_CHECKING:\n"
+            "    from nucleo import Dos\n"
+        )
+        ok.append(("dominio-marca", _es_test(dom / "tests" / "test_usa.py", raiz)
+                   and _es_test(dom / "conftest.py", raiz)
+                   and not _es_test(dom / "usa.py", raiz)))
+        md = _medir(dom)
+        ok.append(("dominio-cerrado",
+                   md["origen_prod"] + md["origen_test"] == md["aristas"]
+                   and md["tipo_prod"] + md["tipo_test"] == md["type"]))
+        ok.append(("dominio-cuenta", (md["origen_prod"], md["origen_test"]) == (2, 4)))
+        ok.append(("dominio-cuota", md["t_prod"] == 0.5 and md["t_test"] == 0.75))
+
         # Direccion peligrosa: un prefijo ausente es OTRA distribucion (externo); una
         # hoja ausente bajo un prefijo vivo es un fallo del indice y se publica. La
         # segunda se pregunta al DISCO: un fichero podado existe, y absolverlo seria
@@ -816,6 +962,21 @@ def self_test() -> int:
         ok.append(("hp67-falsador", "REFUTADA (falsador" in _h_p6_7([{**pk, "t_top3": 0.2}])))
         ok.append(("hp67-banda-muerta", "REFUTADA POR COTA" in _h_p6_7([{**pk, "t_top3": 0.35}])))
         ok.append(("hp67-sin-sujeto", _h_p6_7([{**pk, "sujeto": "rich"}]).startswith("H-P6-7 NO_MEDIDO:")))
+
+        # H-P6-8: dos clausulas, cada una con su banda, y ninguna se redondea hacia arriba.
+        pd = {"sujeto": "poetry", "cobertura": 1.0, "fallos_parse": [], "aristas": 1000,
+              "type": 200, "origen_test": 300, "t_prod": 0.10, "t_test": 0.50}
+        ok.append(("hp68-confirma", _h_p6_8([pd]).startswith("H-P6-8 CONFIRMADA")))
+        ok.append(("hp68-c1-falsador", "C1 REFUTADA (falsador)" in _h_p6_8([{**pd, "t_test": 0.10}])))
+        ok.append(("hp68-c1-banda", "C1 REFUTADA POR COTA" in _h_p6_8([{**pd, "t_test": 0.13}])))
+        ok.append(("hp68-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_8([{**pd, "t_prod": 0.30}])))
+        ok.append(("hp68-c2-banda", "C2 REFUTADA POR COTA" in _h_p6_8([{**pd, "t_prod": 0.22}])))
+        ok.append(("hp68-parcial", _h_p6_8([{**pd, "t_prod": 0.30}]).startswith("H-P6-8 PARCIAL")))
+        ok.append(("hp68-refutada", _h_p6_8([{**pd, "t_prod": 0.30, "t_test": 0.10}]).startswith(
+            "H-P6-8 REFUTADA")))
+        ok.append(("hp68-sin-sujeto", _h_p6_8([{**pd, "sujeto": "rich"}]).startswith("H-P6-8 NO_MEDIDO:")))
+        ok.append(("hp68-cobertura", _h_p6_8([{**pd, "cobertura": 0.5}]).startswith(
+            "H-P6-8 NO_MEDIDO EN COBERTURA")))
 
         # El universo lo recorta el parser: un fichero ilegible se publica, no se calla.
         (corriente / "roto.py").write_text("def f(:\n")
@@ -866,6 +1027,8 @@ def main() -> int:
                     help="escribe la corrida con fecha y comando: la capa que lee el siguiente")
     ap.add_argument("--por-destino", action="store_true",
                     help="publica el codominio de E_type (H-P6-6) en vez de la tabla")
+    ap.add_argument("--t-por-origen", action="store_true",
+                    help="parte el dominio en productivo y prueba (H-P6-8)")
     args = ap.parse_args()
 
     if args.self_test:
@@ -937,6 +1100,11 @@ def main() -> int:
         print(tabla_top(filas))
         print()
         print(_h_p6_7(filas))
+        return 0
+    if args.t_por_origen:
+        print(tabla_origen(filas))
+        print()
+        print(_h_p6_8(filas))
         return 0
     print(_h_p6_5(filas))
     return 0
