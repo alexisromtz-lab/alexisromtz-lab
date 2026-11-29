@@ -19,6 +19,7 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
   · `import { type A, b }` fuera de la particion -> se nota en `mixto`, no se suma dos veces
   · el emisor borra lo que la sintaxis no marca -> `g = f_emit - f`: `f` es cota inferior
   · `import x = require()` juzgado como ESM      -> se declara NO medible, no se adivina
+  · un perfil unico por repo sobre un monorepo  -> perfil de la hoja, y el `sesgo` publicado
 """
 
 from __future__ import annotations
@@ -69,6 +70,13 @@ def _medicion_emitida(borrado=5, medible=6, sinref=1, no_medibles=0, fallos_emit
         "sinref": sinref, "sinref_pct": sinref / medible,
         "no_medibles": no_medibles, "archivos_no_medibles": 0, "fallos_emit": fallos_emit,
     }
+    return m
+
+
+def _medicion_perfil(ppa: dict, medible: int = 1000) -> dict:
+    """Una medicion con la segunda cuenta del emisor ya puesta, para el veredicto."""
+    m = _medicion_emitida(medible=medible)
+    m["emitido"]["perfil_por_archivo"] = ppa
     return m
 
 
@@ -290,6 +298,123 @@ process.stdout.write(JSON.stringify(salida));
 
     def test_el_banco_del_instrumento_pasa(self):
         self.assertEqual(f.self_test(self.ts), 0)
+
+
+class H_P6_4Test(unittest.TestCase):
+    """El veredicto se calcula contra umbrales pre-registrados; no se afirma."""
+
+    @staticmethod
+    def _ppa(sesgo=0, distinto=0, medidos=100, hojas=3, ext=0, no=0, bruto=0) -> dict:
+        return {
+            "sesgo": sesgo, "sesgo_abs": bruto, "archivos_distinto": distinto,
+            "archivos_medidos": medidos,
+            "distinto_pct": (distinto / medidos) if medidos else None,
+            "hojas": hojas, "hojas_con_extends": ext, "hojas_extends_no_resuelto": no,
+        }
+
+    def test_sin_cuenta_no_se_publica_veredicto(self):
+        """Una tabla sin la segunda cuenta no insinua que la hipotesis se midio."""
+        fila = f.fila("x", _medicion_emitida(), "0", "b")
+        self.assertIsNone(fila["perfil_por_archivo"])
+        self.assertNotIn("H-P6-4", f.tabla([fila]))
+
+    def test_dentro_de_umbral_confirma(self):
+        filas = [f.fila("x", _medicion_perfil(self._ppa(sesgo=5, distinto=3)), "0", "b")]
+        self.assertIn("veredicto CONFIRMADA", f.tabla(filas))
+
+    def test_un_sujeto_que_rompe_se_nombra(self):
+        """El promedio no tapa a quien discrepa: el veredicto lo nombra con su cifra."""
+        filas = [
+            f.fila("bueno", _medicion_perfil(self._ppa()), "0", "b"),
+            f.fila("malo", _medicion_perfil(self._ppa(sesgo=-500, distinto=60)), "0", "b"),
+        ]
+        texto = f.tabla(filas)
+        veredicto = [ln for ln in texto.splitlines() if ln.startswith("veredicto")]
+        self.assertEqual(len(veredicto), 1)
+        self.assertIn("REFUTADA", veredicto[0])
+        self.assertIn("`malo`", veredicto[0])
+        self.assertNotIn("`bueno`", veredicto[0])
+
+    def test_el_veredicto_nombra_la_clausula_que_rompio(self):
+        """Un sesgo de cero junto a 20 % de archivos no es contradiccion: es la clausula 2."""
+        filas = [f.fila("x", _medicion_perfil(self._ppa(sesgo=0, distinto=20, bruto=9)), "0", "b")]
+        veredicto = [ln for ln in f.tabla(filas).splitlines() if ln.startswith("veredicto")][0]
+        self.assertIn("REFUTADA", veredicto)
+        self.assertIn("rompe archivos", veredicto)
+        self.assertNotIn("rompe sesgo", veredicto)
+        self.assertIn("bruto 9 aristas", veredicto)
+
+    def test_una_sola_celda_de_la_tabla_no_se_desalinea(self):
+        """La segunda cuenta va en prosa, no en columnas: los pipes siguen iguales."""
+        filas = [f.fila("x", _medicion_perfil(self._ppa(sesgo=1, distinto=1)), "0", "b")]
+        lineas = [ln for ln in f.tabla(filas).splitlines() if ln.startswith("|")]
+        self.assertEqual(len({ln.count("|") for ln in lineas}), 1)
+
+
+class PerfilPorArchivoTest(unittest.TestCase):
+    """H-P6-4 con el compilador: la hoja que apaga la elision no se juzga como la raiz."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = _ts()
+        if not cls.ts:
+            raise unittest.SkipTest("NO_MEDIDO: typescript no resoluble, el banco no corre")
+
+    @staticmethod
+    def _arbol(raiz: Path, hoja_verbatim: bool) -> None:
+        """Raiz que conserva (verbatim true) y un paquete que elige lo contrario.
+
+        La arista de cada fichero usa su import SOLO en posicion de tipo, asi que el
+        veredicto lo decide el flag del tsconfig, no el contenido del fichero.
+        """
+        (raiz / "tsconfig.json").write_text(
+            '{"compilerOptions": {"verbatimModuleSyntax": true}}', encoding="utf-8")
+        (raiz / "b.ts").write_text("export interface Solo { x: number }\n", encoding="utf-8")
+        (raiz / "t_raiz.ts").write_text(
+            'import { Solo } from "./b";\nexport const f = (v: Solo) => v.x;\n', encoding="utf-8")
+        sub = raiz / "sub"
+        sub.mkdir()
+        (sub / "tsconfig.json").write_text(
+            '{"compilerOptions": {"verbatimModuleSyntax": %s}}'
+            % ("true" if hoja_verbatim else "false"), encoding="utf-8")
+        (sub / "t_sub.ts").write_text(
+            'import { Solo } from "../b";\nexport const g = (v: Solo) => v.x;\n', encoding="utf-8")
+
+    def test_la_hoja_que_apaga_verbatim_borra_lo_que_la_raiz_conserva(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            self._arbol(raiz, hoja_verbatim=False)
+            m = f._medir(raiz, self.ts, emitir=True)
+        em = m["emitido"]
+        ppa = m["emitido"]["perfil_por_archivo"]
+        self.assertEqual(m["val"], 2, "las dos aristas son de valor por sintaxis")
+        self.assertEqual(em["implicito"], 0, "juzgado con la raiz, verbatim conserva todo")
+        self.assertEqual(ppa["implicito_archivo"], 1, "la hoja de sub/ si borra t_sub")
+        self.assertEqual(ppa["sesgo"], 1, "ese es el sesgo de suponer un perfil unico")
+        self.assertEqual(ppa["sesgo_abs"], 1, "uno solo se movio: neto y bruto coinciden")
+        self.assertEqual(ppa["difiere_por_flag"]["verbatimModuleSyntax"], 1)
+        self.assertEqual(ppa["difiere_por_flag"]["emitDecoratorMetadata"], 0)
+        self.assertEqual(
+            ppa["distinto_con_implicito"], 1,
+            "el discrepante si tenia algo que mover: el cero bruto no es por falta de materia")
+        self.assertEqual((ppa["archivos_igual"], ppa["archivos_distinto"]), (1, 1))
+        self.assertEqual(ppa["hojas"], 2, "raiz y sub/, no una sola")
+        self.assertEqual(ppa["hojas_extends_no_resuelto"], 0)
+        self.assertAlmostEqual(ppa["g_archivo"], 1 / 2, places=9)
+
+    def test_si_la_hoja_coincide_el_sesgo_es_cero(self):
+        """La cuenta nueva no inventa un sesgo donde el arbol es homogeneo."""
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            self._arbol(raiz, hoja_verbatim=True)
+            m = f._medir(raiz, self.ts, emitir=True)
+        ppa = m["emitido"]["perfil_por_archivo"]
+        self.assertEqual(ppa["archivos_distinto"], 0, "las dos hojas declaran lo mismo")
+        self.assertEqual(ppa["archivos_igual"], 2)
+        self.assertEqual(ppa["sesgo"], 0, "un perfil por archivo identico no mueve el borrado")
+        self.assertEqual(ppa["sesgo_abs"], 0)
+        self.assertEqual(ppa["distinto_con_implicito"], 0)
+        self.assertEqual(ppa["implicito_archivo"], m["emitido"]["implicito"])
 
 
 if __name__ == "__main__":

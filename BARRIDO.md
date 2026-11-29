@@ -317,11 +317,50 @@ subject's **own root `tsconfig.json`** for the three flags that move elision
 elsewhere is `verbatimModuleSyntax:false, target:ES2020, module:ESNext, moduleResolution:Bundler`.
 That is not a detail: judged with the default profile, `nest` appeared to erase 901 edges; judged
 with the `emitDecoratorMetadata:true` its own tsconfig declares, it erases 720. 181 of those
-"erasures" were the judge's default, not the project's compiler. Only the root file is read, so a
-monorepo's 154 distributed configs may declare something else per package. Second, the residue is
+"erasures" were the judge's default, not the project's compiler. Whether the root represents the
+tree is a separate question, and it is measured below. Second, the residue is
 published rather than hidden: 25 output edges across 17 266 are unexplained by any source edge
 (`excedente` — if it ever stops being small, `E_type` is misclassifying), 2 files failed to emit,
 and 0 edges were excluded as `import x = require()`.
+
+## What the root config does not represent
+
+The paragraph above used to say a monorepo's distributed configs *may* declare something else per
+package. That was a premise wearing the clothes of a measurement — six trees carry **520** `tsconfig`
+files between them, `trpc` 51, `query` 210, `astro` 135 — so it is now measured. For every file that
+contributes a relative edge, the instrument walks up to the nearest `tsconfig.json`, resolves its
+`extends` chain child-wins, and compares the three elision flags against the root's. Only files whose
+effective profile differs are re-emitted, and the columns above are computed exactly as before, so
+`E_borrado` and `g` here are still the account that was deposited.
+
+| per-file profile, cohort of 6 | valor |
+|---|---|
+| hojas de `tsconfig` efectivas | **411** (157 con `extends`; **45** de esas cadenas nombran un paquete y no se resuelven) |
+| archivos con perfil efectivo distinto al de la raíz | **341 / 6 371** (5,4 %) |
+| de ellos, con alguna arista que un perfil pudiera borrar | **1** |
+| aristas movidas por juzgar con la hoja | **0** bruto, **0** neto |
+
+The prediction registered before the run was that the per-file profile would differ in under 10 % of
+files and move under 1,0 % of the judged universe, in **every** subject. The movement clause holds in
+all six. The share clause fires in `trpc` (147/908 = 16,2 %) and `query` (150/1311 = 11,4 %), so the
+hypothesis is **REFUTADA** — and not where I said it would be. I expected `nest`, the one subject
+whose erasure is real (720 edges) and the only one whose own config declares `emitDecoratorMetadata`,
+to be the break point. `nest` is not named at all; the two that break are the two whose code marks
+every type import and so gives a profile nothing to decide.
+
+That gap is the finding, and it is the same shape as the `g` result one section up. **A tree can
+disagree with its root about `verbatimModuleSyntax` in one file in six and still be measured with
+zero error**, because elision is decided by *use*, not by *declaration*: 184 files differ in
+`verbatimModuleSyntax`, 151 in `experimentalDecorators`, 6 in `emitDecoratorMetadata`, and of those
+341 only one holds a specifier that either profile would erase — and on that one both profiles erase
+it. The root is not representative of the tree's declarations. It is, on these six subjects,
+sufficient for its erasure count, which is what the published bound needs and all it claims.
+
+The hole is declared rather than closed: 45 leaves inherit through a package `extends`
+(`@tsconfig/*`, resolved from `node_modules`), so their profile is read only as far as the leaf file
+itself. That makes the 341 a **lower bound** on disagreement — and it cannot hide much: a hidden
+profile can only move edges that some profile erases at all, which the table above bounds at 722 for
+the entire cohort.
 
 The two axes are independent, and `nest` proves it: `98,8 %` of its specifiers carry `.js` and it
 resolves under `Node16` — the mirror is on, and coverage there is near one — yet only `5,1 %` of its

@@ -67,8 +67,21 @@ con el perfil de defecto inventaria elision donde el proyecto compila un import 
 elision —`verbatimModuleSyntax`, `emitDecoratorMetadata`, `experimentalDecorators`—
 se leen del tsconfig RAIZ del sujeto, se sustituyen en el perfil, y la fila publica
 `perfil_sujeto` para que el lector sepa que esa fila no se juzgo con el mismo juez
-que las demas. Limite declarado: solo se lee la raiz, y un monorepo con 154
-tsconfig distribuidos puede declarar cosas distintas por paquete.
+que las demas.
+
+SEGUNDA CUENTA: EL PERFIL DE LA HOJA (H-P6-4). Suponer que la raiz representa al
+arbol es una suposicion, no una medida: `trpc` tiene 51 `tsconfig.json` internos y
+`hono` 21. `--emitido` mide ademas el perfil efectivo de la hoja mas cercana a cada
+fichero —subiendo por los ancestros hasta el primer `tsconfig.json`, resolviendo su
+cadena `extends` y aplicando el hijo sobre el padre— y re-emite SOLO los archivos
+cuyos tres flags difieren de los efectivos de la raiz; el resto cuesta comparar tres
+booleanos. Publica `sesgo` = `E_implicito(hoja) - E_implicito(raiz)`, `g_archivo`, y
+cuantos archivos y hojas discrepan. Un neto de cero no es un cero: `sesgo_abs` acumula
+el valor absoluto por archivo, y `distinto_con_implicito` cuenta cuantos discrepantes
+tenian algo que un perfil pudiera borrar —sin ese denominador, un bruto de cero no
+distingue "el perfil no importa" de "no habia nada que mover". La cuenta de la raiz no
+se toca: `g` sigue siendo el numero publicado en la version 0.2.0. Un `extends` a
+paquete sin `node_modules` no se inventa: se cuenta en `hojas_extends_no_resuelto`.
 `E_medible` excluye las aristas de `import x = require()` y los archivos que las
 contienen, porque su forma emitida no es ESM y el extractor no puede juzgarlas; la
 columna `no_medibles` publica esa masa para que el lector sepa que proporcion del
@@ -165,6 +178,24 @@ let noMedibles = 0, archivosNoMedibles = 0, fallosEmit = 0;
 
 const TIPO = new Set(['whole_type', 'all_inline_type']);
 
+// Segunda cuenta del emisor: el perfil de la HOJA de tsconfig mas cercana al fichero.
+// No sustituye la cuenta de la raiz, que es la que la version 0.2.0 publico: la
+// acompana, para que el lector vea cuanto sesgaba suponer un perfil unico por repo.
+const RA = path.resolve(root);
+const TRES = ['verbatimModuleSyntax', 'emitDecoratorMetadata', 'experimentalDecorators'];
+const cacheHoja = new Map(), cacheDir = new Map();
+let implicitoArchivo = 0, archivosPerfilIgual = 0, archivosPerfilDistinto = 0;
+let archivosSinHoja = 0, fallosEmitArchivo = 0;
+// Neto y bruto no son el mismo numero: dos ficheros que borran de mas y de menos
+// suman cero. El bruto es la unica forma de decir "ningun fichero se movio".
+let sesgoAbs = 0;
+// De los ficheros con perfil propio, cuantos tenian algo que un perfil pudiera borrar
+// (bajo la raiz o bajo la hoja). Sin ese denominador, un bruto de cero no distingue
+// "el perfil no importa" de "no habia nada que mover".
+let distintoConImplicito = 0;
+const difierePorFlag = Object.create(null);
+for (const k of TRES) difierePorFlag[k] = 0;
+
 // Un unico clasificador para las dos cuentas: la de `f` y la del emisor. Dos
 // traversales con reglas parecidas divergen, y la divergencia se publica como si
 // fuera un hallazgo.
@@ -253,11 +284,47 @@ function medirEmitido(f, texto, sf, aristas) {
   tipoAsintactico += tipoAristas;
   implicito += Math.max(0, valAristas - salida);
   excedente += Math.max(0, salida - valAristas);
+
+  // Solo los ficheros que aportan aristas al universo juzgado entran en el
+  // denominador de la segunda cuenta: uno sin aristas no puede mover el borrado, y
+  // contarlo diluiria el sesgo hasta volverlo invisible.
+  if (!aristas.length) return;
+  const h = perfilArchivo(f);
+  if (h.igual) {
+    archivosPerfilIgual++;
+    implicitoArchivo += Math.max(0, valAristas - salida);
+    return;
+  }
+  archivosPerfilDistinto++;
+  for (const k of h.difieren) difierePorFlag[k]++;
+  const conRaiz = Math.max(0, valAristas - salida);
+  try {
+    const jsA = ts.transpileModule(texto, { compilerOptions: h.perfil, fileName: f }).outputText;
+    const salidaA = aristasLocales(ts.createSourceFile(f + '.js', jsA, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS))
+      .filter(a => a.clase !== 'import_equals').length;
+    const conHoja = Math.max(0, valAristas - salidaA);
+    implicitoArchivo += conHoja;
+    sesgoAbs += Math.abs(conHoja - conRaiz);
+    if (conRaiz > 0 || conHoja > 0) distintoConImplicito++;
+  } catch (e) {
+    fallosEmitArchivo++;
+    implicitoArchivo += conRaiz;
+  }
 }
 
 
 const CONFIG = config(root);
 const PERFIL = perfilEmit(CONFIG);
+
+// Perfil efectivo de la raiz, con su cadena `extends` resuelta. Es la referencia
+// contra la que se mide el perfil de cada hoja; se publica aparte porque la cuenta
+// heredada de la version 0.2.0 juzga con el perfil CRUDO de la raiz.
+const RAIZ_TS = (function () {
+  const directo = path.join(RA, 'tsconfig.json');
+  if (esFichero(directo)) return directo;
+  try { return ts.findConfigFile(RA, ts.sys.fileExists, 'tsconfig.json') || null; } catch (e) { return null; }
+})();
+const RAIZ_FLAGS = RAIZ_TS ? hoja(RAIZ_TS) : { flags: {}, extends: 0, no: 0, ciclo: false };
 
 for (const [f, esDts] of ficheros) {
   if (esDts) { dts++; continue; }
@@ -337,6 +404,98 @@ function perfilEmit(co) {
   return p;
 }
 
+// Un monorepo no hereda de su raiz: hereda de la hoja mas cercana. `nest` declara
+// `emitDecoratorMetadata` en la raiz y un paquete hijo puede apagarlo; al reves, un
+// paquete puede encenderlo bajo una raiz que no lo declara. Suponer un perfil unico
+// comete los dos sesgos opuestos y no publica ninguno.
+function perfilDeFlags(fl) {
+  const p = Object.assign({}, CO_EMITIR);
+  if (!fl) return p;
+  if (fl.verbatimModuleSyntax === true) p.verbatimModuleSyntax = true;
+  if (fl.emitDecoratorMetadata === true) p.emitDecoratorMetadata = true;
+  if (fl.experimentalDecorators === true) p.experimentalDecorators = true;
+  return p;
+}
+
+function esFichero(p) {
+  try { return fs.statSync(p).isFile(); } catch (e) { return false; }
+}
+
+function ubicarExtends(padre, e) {
+  if (typeof e !== 'string') return null;
+  if (e.startsWith('.') || path.isAbsolute(e)) {
+    const b = path.resolve(path.dirname(padre), e);
+    for (const c of [b, b + '.json', path.join(b, 'tsconfig.json')]) if (esFichero(c)) return c;
+    return null;
+  }
+  try {
+    for (const id of [e, e + '/tsconfig.json']) {
+      const c = require.resolve(id, { paths: [path.dirname(padre)] });
+      if (esFichero(c)) return c;
+    }
+  } catch (err) { return null; }
+  return null;
+}
+
+// Flags efectivos de una hoja: cadena `extends` resuelta, el hijo gana sobre el
+// padre. Un `extends` a paquete sin `node_modules` no se inventa: se cuenta.
+function hoja(p, vistos) {
+  if (cacheHoja.has(p)) return cacheHoja.get(p);
+  vistos = vistos || new Set();
+  if (vistos.has(p)) return { flags: {}, extends: 0, no: 0, ciclo: true };
+  vistos.add(p);
+  const crudo = leerTsconfig(p);
+  let flags = {}, nExtends = 0, no = 0, ciclo = false;
+  if (crudo.extends !== undefined) {
+    nExtends = 1;
+    const d = ubicarExtends(p, crudo.extends);
+    if (d) {
+      const s = hoja(d, vistos);
+      flags = Object.assign({}, s.flags);
+      nExtends += s.extends; no += s.no; ciclo = ciclo || !!s.ciclo;
+    } else no = 1;
+  }
+  const co = crudo.compilerOptions || {};
+  for (const k of TRES) if (co[k] !== undefined) flags[k] = !!co[k];
+  const r = { flags: flags, extends: nExtends, no: no, ciclo: ciclo };
+  if (!ciclo) cacheHoja.set(p, r);
+  return r;
+}
+
+function leerTsconfig(p) {
+  try { return ts.readConfigFile(p, ts.sys.readFile).config || {}; } catch (e) { return {}; }
+}
+
+// Sube por los ancestros hasta el primer tsconfig.json, sin salir del sujeto.
+function tsconfigCercano(abs) {
+  const ini = path.dirname(abs);
+  if (cacheDir.has(ini)) return cacheDir.get(ini);
+  const vistos = [];
+  let d = ini, hallado = null;
+  while (d === RA || d.startsWith(RA + path.sep)) {
+    const p = path.join(d, 'tsconfig.json');
+    if (esFichero(p)) { hallado = p; break; }
+    vistos.push(d);
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  for (const v of vistos) cacheDir.set(v, hallado);
+  cacheDir.set(ini, hallado);
+  return hallado;
+}
+
+function perfilArchivo(abs) {
+  const p = tsconfigCercano(abs);
+  if (!p) { archivosSinHoja++; return { igual: true, sinHoja: true }; }
+  const r = hoja(p);
+  const difieren = TRES.filter(k => (!!r.flags[k]) !== (!!RAIZ_FLAGS.flags[k]));
+  return {
+    igual: !difieren.length, sinHoja: false, difieren: difieren,
+    perfil: perfilDeFlags(r.flags), tsconfig: path.relative(RA, p),
+  };
+}
+
 // Un monorepo no se lee por su raiz: se publica la distribucion para que el
 // lector vea si la raiz representa al arbol o solo a una carpeta.
 function modosArbol(r) {
@@ -355,6 +514,17 @@ function modosArbol(r) {
   }
   return { total: rutas.length, cuenta: cuenta };
 }
+
+// Hojas realmente usadas, con su coste de resolucion a la vista.
+const hojasUsadas = new Set(Array.from(cacheDir.values()).filter(Boolean));
+let hojasConExtends = 0, hojasNoResueltas = 0, hojasCiclo = 0;
+for (const p of hojasUsadas) {
+  const r = hoja(p);
+  if (r.extends) hojasConExtends++;
+  if (r.no) hojasNoResueltas++;
+  if (r.ciclo) hojasCiclo++;
+}
+const denomPerfil = archivosPerfilIgual + archivosPerfilDistinto;
 
 process.stdout.write(JSON.stringify({
   ficheros: escaneados,
@@ -387,6 +557,28 @@ process.stdout.write(JSON.stringify({
       decoradores: PERFIL.emitDecoratorMetadata === true,
       experimental: PERFIL.experimentalDecorators === true,
       sujeto: CONFIG.decoradores || CONFIG.verbatim === true,
+    },
+    perfil_por_archivo: {
+      raiz: RAIZ_TS ? path.relative(RA, RAIZ_TS) : null,
+      raiz_flags: RAIZ_FLAGS.flags,
+      raiz_extends: RAIZ_FLAGS.extends,
+      raiz_extends_no_resuelto: RAIZ_FLAGS.no,
+      hojas: hojasUsadas.size,
+      hojas_con_extends: hojasConExtends,
+      hojas_extends_no_resuelto: hojasNoResueltas,
+      hojas_con_ciclo: hojasCiclo,
+      archivos_igual: archivosPerfilIgual,
+      archivos_distinto: archivosPerfilDistinto,
+      archivos_sin_hoja: archivosSinHoja,
+      archivos_medidos: denomPerfil,
+      distinto_pct: denomPerfil ? archivosPerfilDistinto / denomPerfil : null,
+      implicito_archivo: implicitoArchivo,
+      sesgo: implicitoArchivo - implicito,
+      sesgo_abs: sesgoAbs,
+      distinto_con_implicito: distintoConImplicito,
+      difiere_por_flag: difierePorFlag,
+      g_archivo: medible ? implicitoArchivo / medible : null,
+      fallos_emit_archivo: fallosEmitArchivo,
     },
   } : null,
   detalle: C,
@@ -522,6 +714,7 @@ def fila(etiqueta: str, medicion: dict, sha_leido: str, nota: str) -> dict:
         "g": (em or {}).get("g"),
         "sinref_pct": (em or {}).get("sinref_pct"),
         "perfil_sujeto": ((em or {}).get("perfil") or {}).get("sujeto", False),
+        "perfil_por_archivo": (em or {}).get("perfil_por_archivo") if em else None,
         "no_medibles": (em or {}).get("no_medibles"),
         "fallos_emit": (em or {}).get("fallos_emit"),
         "modos_arbol": _modos(medicion.get("arbol") or {}),
@@ -592,7 +785,7 @@ def _cohorte(filas: list[dict]) -> str:
         f"fallos del emisor: {sum(r['fallos_emit'] or 0 for r in filas)} archivos"
         f"{_perfil(filas)}"
     )
-    return linea + nota + pie + "\n"
+    return linea + nota + pie + _h_p6_4(filas) + "\n"
 
 
 def _perfil(filas: list[dict]) -> str:
@@ -603,6 +796,69 @@ def _perfil(filas: list[dict]) -> str:
         f" · juzgados con SU tsconfig, no con el perfil de defecto: {', '.join(propios)} "
         f"(declaran `verbatimModuleSyntax` / `emitDecoratorMetadata` / `experimentalDecorators`)"
     )
+
+
+# Pre-registrados el 28-Nov-2026, antes de correr la cuenta por archivo.
+UMBRAL_SESGO_PCT = 0.010
+UMBRAL_DISTINTO_PCT = 0.10
+
+
+def _h_p6_4(filas: list[dict]) -> str:
+    """H-P6-4: la hoja de tsconfig mas cercana no cambia el borrado que publica la raiz.
+
+    Se cumple si el sesgo agregado no pasa del 1,0 % del universo juzgado y menos del
+    10 % de los archivos tienen perfil efectivo distinto, en CADA sujeto. Un sujeto
+    que rompe se nombra con su cifra: no hay promedio que tape a quien discrepa.
+    """
+    ppa = [r for r in filas if r.get("perfil_por_archivo")]
+    if not ppa:
+        return ""
+    rompen = []
+    for r in ppa:
+        p = r["perfil_por_archivo"]
+        med = r.get("medible") or 0
+        sesgo = (abs(p.get("sesgo") or 0) / med) if med else 0.0
+        dist = p.get("distinto_pct") or 0.0
+        falla = []
+        if sesgo > UMBRAL_SESGO_PCT:
+            falla.append("sesgo")
+        if dist > UMBRAL_DISTINTO_PCT:
+            falla.append("archivos")
+        if falla:
+            rompen.append((r["sujeto"], p, sesgo, "+".join(falla)))
+    hojas = sum(r["perfil_por_archivo"].get("hojas") or 0 for r in ppa)
+    con_ext = sum(r["perfil_por_archivo"].get("hojas_con_extends") or 0 for r in ppa)
+    no_res = sum(r["perfil_por_archivo"].get("hojas_extends_no_resuelto") or 0 for r in ppa)
+    med = sum(r["perfil_por_archivo"].get("archivos_medidos") or 0 for r in ppa)
+    dis = sum(r["perfil_por_archivo"].get("archivos_distinto") or 0 for r in ppa)
+    sesgo = sum(r["perfil_por_archivo"].get("sesgo") or 0 for r in ppa)
+    bruto = sum(r["perfil_por_archivo"].get("sesgo_abs") or 0 for r in ppa)
+    con_imp = sum(r["perfil_por_archivo"].get("distinto_con_implicito") or 0 for r in ppa)
+    por_flag = {}
+    for f_ in ("verbatimModuleSyntax", "emitDecoratorMetadata", "experimentalDecorators"):
+        por_flag[f_] = sum((r["perfil_por_archivo"].get("difiere_por_flag") or {}).get(f_, 0) for r in ppa)
+    cabeza = (
+        f"perfil por archivo (H-P6-4, pre-registrada 28-Nov-2026: sesgo <= {UMBRAL_SESGO_PCT:.1%} "
+        f"del universo juzgado y <= {UMBRAL_DISTINTO_PCT:.0%} de archivos con perfil propio, en cada sujeto): "
+        f"{hojas} hojas de tsconfig ({con_ext} con `extends`, {no_res} sin resolver) · "
+        f"perfil efectivo distinto de la raiz en {dis}/{med} archivos "
+        f"({_pct(dis / med if med else None)}) · flags que difieren "
+        f"`verbatim` {por_flag['verbatimModuleSyntax']} · `emitDecoratorMetadata` {por_flag['emitDecoratorMetadata']} · "
+        f"`experimentalDecorators` {por_flag['experimentalDecorators']} · "
+        f"sesgo agregado {sesgo:+d} aristas (bruto {bruto} aristas movidas; "
+        f"{con_imp} de los {dis} discrepantes tenian elision implicita que mover)"
+    )
+    if not rompen:
+        return (
+            "\n" + cabeza + "\n"
+            "veredicto CONFIRMADA: el perfil de la raiz representa al arbol en los seis sujetos\n"
+        )
+    det = "; ".join(
+        f"`{s}` rompe {q}: sesgo {(p.get('sesgo') or 0):+d} aristas ({ses:.2%} del universo), "
+        f"bruto {p.get('sesgo_abs') or 0} aristas, {p.get('archivos_distinto')}/{p.get('archivos_medidos')} archivos"
+        for s, p, ses, q in rompen
+    )
+    return "\n" + cabeza + "\nveredicto REFUTADA: " + det + "\n"
 
 
 def self_test(explicito: str | None = None) -> int:
@@ -669,6 +925,8 @@ def self_test(explicito: str | None = None) -> int:
         fallos.append("el banco sin --emitido no debe publicar una medicion del emisor")
     if fila("x", m, "0000000", "banco")["emitido"]:
         fallos.append("la fila sin --emitido se declara medida por el emisor")
+    if fila("x", m, "0000000", "banco")["perfil_por_archivo"] is not None:
+        fallos.append("sin --emitido la fila no debe publicar un perfil por archivo")
 
     # Banco del emisor: cada forma tiene un veredicto del compilador, no del ojo.
     with tempfile.TemporaryDirectory() as tmp:
@@ -704,6 +962,15 @@ def self_test(explicito: str | None = None) -> int:
         fallos.append(f"emisor: sinref={em.get('sinref')} > implicito={em.get('implicito')}, imposible")
     if em.get("no_medibles") != 0 or em.get("fallos_emit") != 0:
         fallos.append(f"emisor: no_medibles={em.get('no_medibles')} fallos={em.get('fallos_emit')} (esperado 0/0)")
+    # Un arbol sin ningun tsconfig no tiene hoja: la cuenta lo declara y no inventa sesgo.
+    ppa = em.get("perfil_por_archivo") or {}
+    if (ppa.get("archivos_sin_hoja"), ppa.get("archivos_igual"), ppa.get("archivos_distinto"),
+            ppa.get("sesgo"), ppa.get("hojas")) != (6, 6, 0, 0, 0):
+        fallos.append(
+            f"perfil por archivo: sin_hoja={ppa.get('archivos_sin_hoja')} igual={ppa.get('archivos_igual')} "
+            f"distinto={ppa.get('archivos_distinto')} sesgo={ppa.get('sesgo')} hojas={ppa.get('hojas')} "
+            f"(esperado 6/6/0/0/0)"
+        )
     if em.get("f_emit") is None or abs(em["f_emit"] - 4 / 6) > 1e-9:
         fallos.append(f"emisor: f_emit={em.get('f_emit')} (esperado 0.6667)")
     if em.get("f_emit") is None or e["f"] is None or em["f_emit"] < e["f"]:
@@ -714,7 +981,7 @@ def self_test(explicito: str | None = None) -> int:
         for f in fallos:
             print(f"FALLA {f}", file=sys.stderr)
         return 1
-    print("BANCO OK: clasificacion 8/8 · universo 1 dts · estaticos 8 · particion 6/3/9 · mixto 2 · extends NodeNext · arbol 1 · emisor 6/2/4 · implicito 3 · sinref 1 (RC 0)")
+    print("BANCO OK: clasificacion 8/8 · universo 1 dts · estaticos 8 · particion 6/3/9 · mixto 2 · extends NodeNext · arbol 1 · emisor 6/2/4 · implicito 3 · sinref 1 · perfil sin hoja 6 (RC 0)")
     return 0
 
 
