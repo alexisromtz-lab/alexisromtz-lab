@@ -24,6 +24,10 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
   · una muestra elegida despues de ver el numero -> el pin del septimo sujeto va sellado antes de
                                                    clonar y su captura es propia, no una fila mas
                                                    de la cohorte que ya esta citada
+  · la masa que el grafo contiene leida como su precio -> el lector barato ve el 94,6 % de la masa
+                                                   de tipo y aun asi no puede nombrar los ficheros:
+                                                   magnitud y domicilio son dos clausulas y no se
+                                                   implican, y el presupuesto se mide por arbol
 """
 
 from __future__ import annotations
@@ -813,6 +817,107 @@ class Recuperacion(unittest.TestCase):
         self.assertTrue(veredicto.startswith("H-P6-12 REFUTADA"))
 
 
+def _espina(nombre, tipo, imp, dif, nucleo=20, cobertura=1.0, fallos=()) -> dict:
+    """Fila sintetica con la forma de `medicion_espina.json`: masas por destino y por fase."""
+    return {"sujeto": nombre, "commit": "0" * 7, "nota": "sintetica", "t_prod": 0.05,
+            "fich_prod": nucleo, "espina": {"type": tipo, "import": imp, "deferred": dif},
+            "cobertura": cobertura, "fallos_parse": list(fallos)}
+
+
+class Presupuesto(unittest.TestCase):
+    """`H-P6-13`: la magnitud del acoplamiento es barata, el domicilio no.
+
+    El corte se retiro antes de medirlo por algebra —`import + deferred` no anade un destino a la
+    espina, solo reordena, y el orden es lo que H-P6-12 ya refuto— y se sustituyo por dos clausulas
+    sobre masa. Lo que este banco protege es que la mitad confirmada no se lea como la otra: el
+    grafo barato contiene el 94,6 % de la masa y aun asi no puede facturar la lista.
+    """
+
+    def setUp(self):
+        self.filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+
+    def test_1_el_veredicto_cae_parcial(self):
+        veredicto = f._h_p6_13(self.filas)
+        self.assertTrue(veredicto.startswith("H-P6-13 PARCIAL"), veredicto)
+        self.assertIn("C1 CONFIRMADA", veredicto)
+        self.assertIn("C2 EN BANDA MUERTA", veredicto)
+        # la cola publica la masa que ningun grafo ejecuta, no solo el porcentaje
+        self.assertIn("22 de 406", veredicto)
+
+    def test_1b_las_cifras_de_la_pagina_son_las_de_la_captura(self):
+        """Una cifra publicada sin lector envejece en la copia: esta se recalcula aqui."""
+        masa = sum(f._fila_p6_13(m)[1] for m in self.filas)
+        dentro = sum(f._fila_p6_13(m)[2] for m in self.filas)
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        self.assertIn(f"{dentro} of the {masa} type edges", pagina)
+        self.assertIn(f"{100 * dentro / masa:.1f}".replace(".", ",") + " %", pagina)
+        self.assertIn(f"Only {masa - dentro} edges of {masa} live in no executing", pagina)
+        self.assertIn("is PARCIAL", pagina)
+
+    def test_2_tabla_publicada_igual_a_la_medida(self):
+        filas = TablaPublicada._tabla(
+            "| sujeto | masa de tipo | en el grafo | presupuesto 3/4 | nucleo | parte |")
+        self.assertEqual([c[0] for c in filas], [m["sujeto"] for m in self.filas])
+        for celda, m in zip(filas, self.filas):
+            nombre, masa, dentro, k, nucleo = f._fila_p6_13(m)
+            self.assertEqual(nombre, celda[0])
+            self.assertEqual((int(celda[1]), int(celda[2]), int(celda[3]), int(celda[4])),
+                             (masa, dentro, k, nucleo), celda[0])
+            self.assertAlmostEqual(TablaPublicada._num(celda[5]), k / nucleo, delta=6e-4,
+                                   msg=celda[0])
+
+    def test_3_el_presupuesto_es_techo_entero_y_se_agota_antes_o_no_es_cero(self):
+        tipo = {"a": 4, "b": 3, "c": 1}
+        ejecutado = {"a": 9, "b": 5, "c": 1}
+        # tres cuartos de 8 son 6: entran a y b, y el techo es exacto, sin float
+        self.assertEqual(f._presupuesto(tipo, ejecutado, 3, 4, 8), 2)
+        # tres cuartos de 3 son 2,25 -> techo 3: basta `a`; y el orden manda sobre el tamano
+        self.assertEqual(f._presupuesto(tipo, ejecutado, 3, 4, 3), 1)
+        # masa que el ranking alcanzable no alcanza: None, nunca 0 modulos
+        self.assertIsNone(f._presupuesto({"z": 5}, ejecutado, 3, 4, 5))
+        self.assertIsNone(f._presupuesto(tipo, {}, 3, 4, 8))
+
+    def test_4_la_masa_ejecutada_es_import_mas_deferred_y_no_type(self):
+        m = _espina("s", {"a": 5, "b": 2}, {"a": 3, "c": 1}, {"b": 7, "d": 4})
+        self.assertEqual(f._masa_ejecutada(m), {"a": 3, "c": 1, "b": 7, "d": 4})
+        # el mismo destino suma las dos fases que corren, y `type` queda fuera
+        m2 = _espina("s", {"a": 5}, {"a": 3}, {"a": 7})
+        self.assertEqual(f._masa_ejecutada(m2), {"a": 10})
+
+    def test_5_el_denominador_del_presupuesto_es_la_masa_alcanzable(self):
+        """La direccion peligrosa: cobrar la masa total cuando el grafo solo alcanza parte."""
+        # masa 12, solo 3 alcanzables; tres cuartos de 3 son 2,25 -> 3, y un solo modulo basta
+        m = _espina("parcial", {"a": 3, "b": 9}, {"a": 1}, {})
+        _, masa, dentro, k, _ = f._fila_p6_13(m)
+        self.assertEqual((masa, dentro, k), (12, 3, 1))
+        # tres cuartos de la masa TOTAL no se alcanza ni con el ranking entero: el instrumento
+        # no puede prometerlo, y por eso el denominador es `dentro` y no `masa`
+        self.assertIsNone(f._presupuesto({"a": 3, "b": 9}, {"a": 1}, 3, 4, masa))
+        # el falsador de C2 con nucleo pequeno: dos modulos de tres ya pasan de la mitad
+        m2 = _espina("caro", {"a": 2, "b": 4}, {"a": 1, "b": 1}, {}, nucleo=3)
+        self.assertEqual(f._fila_p6_13(m2)[3], 2)
+        veredicto = f._h_p6_13([m2, _espina("lleno", {"a": 3}, {"a": 3}, {}, nucleo=20),
+                                _espina("lleno2", {"a": 2}, {"a": 2}, {}, nucleo=20)])
+        self.assertIn("C2 REFUTADA (falsador)", veredicto)
+        self.assertIn("pide 2 de 3 modulos para cubrir tres cuartos; el primero, `caro`",
+                      veredicto)
+
+    def test_6_el_veredicto_no_lo_produce_el_sujeto_fuera_de_muestra(self):
+        cohorte = self.filas[:-1]
+        self.assertEqual([m["sujeto"] for m in cohorte][-1], "poetry")
+        self.assertTrue(f._h_p6_13(cohorte).startswith("H-P6-13 PARCIAL"))
+
+    def test_7_un_sujeto_sin_masa_ejecutable_sale_y_se_nombra(self):
+        # ejecuta, pero ninguna de sus aristas ejecutadas toca un destino de la espina
+        mudo = _espina("mudo", {"a": 4}, {"b": 1}, {})
+        veredicto = f._h_p6_13(self.filas + [mudo])
+        self.assertIn("mudo (sin masa ejecutable)", veredicto)
+        self.assertTrue(veredicto.startswith("H-P6-13 PARCIAL"), veredicto)
+        # bajo tres medidos no hay veredicto: dos sujetos no son un universal
+        self.assertIn("NO_MEDIDO", f._h_p6_13([self.filas[0], mudo]))
+
+
 class Informe(unittest.TestCase):
     """El entregable se regenera de las capturas: si deriva de ellas, esto falla."""
 
@@ -839,6 +944,11 @@ class Informe(unittest.TestCase):
             self.assertIn(f"| recuperacion por el grafo ejecutado | {comunes} de"
                           f" {len(tipo)} en el prefijo de la mitad", texto, m["sujeto"])
             self.assertIn(f"| nucleo | {m['fich_prod']} de", texto, m["sujeto"])
+            _, masa, dentro, k, nucleo = f._fila_p6_13(m)
+            self.assertIn(f"| masa de tipo en el grafo que ejecuta | {dentro} de {masa}",
+                          texto, m["sujeto"])
+            self.assertIn(f"| presupuesto para tres cuartos | {k} de {nucleo} modulos",
+                          texto, m["sujeto"])
 
     def test_3_los_veredictos_del_informe_son_los_del_instrumento(self):
         texto = (RAIZ / "INFORME_FASE_PY.md").read_text(encoding="utf-8")
@@ -846,6 +956,7 @@ class Informe(unittest.TestCase):
             encoding="utf-8"))["filas"]
         self.assertIn(f"`H-P6-11` — {f._h_p6_11(espina)}", texto)
         self.assertIn(f"`H-P6-12` — {f._h_p6_12(espina)}", texto)
+        self.assertIn(f"`H-P6-13` — {f._h_p6_13(espina)}", texto)
 
     def test_4_sin_capturas_no_hay_informe(self):
         """Un fichero ausente es NO_MEDIDO, nunca un informe a medias."""

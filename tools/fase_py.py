@@ -1690,11 +1690,17 @@ def _informe_texto(fuentes):
         "",
         "- La lista de la mitad es un prefijo por peso del acoplamiento entrante: nombra los"
         " modulos cuya firma rompe a mas consumidores, no los que mas importan.",
-        "- El grafo ejecutado es la fase `import` con `TYPE_CHECKING` plegado a False. Un"
-        " lector que trate las ramas de tipo como runtime mide otro universo y su lista no es"
-        " esta.",
-        "- El presupuesto de H-P6-13 ordena por `import + deferred`, que es la lectura mas"
-        " favorable al lector barato; con `import` solo el precio sube y nunca baja.",
+        "- Dos conjuntos se llaman ejecucion y no son el mismo: H-P6-12 mide la fase"
+        " `import` —lo que corre al importar el modulo, con `TYPE_CHECKING` plegado a"
+        " False—, y H-P6-13 mide `import + deferred`, la diferida incluida, porque el"
+        " import dentro de una funcion tambien se ejecuta, solo que al llamarla. La"
+        " cobertura y el presupuesto de H-P6-13 son sobre el segundo; la recuperacion y"
+        " las cabezas de H-P6-12, sobre el primero. Un lector que trate las ramas de tipo"
+        " como runtime mide otro universo y su lista no es esta.",
+        "- El presupuesto de H-P6-13 ordena por `import + deferred`, la lectura mas"
+        " favorable al lector barato. Con `import` solo el universo alcanzable es un"
+        " subconjunto y la masa dentro no puede crecer, pero el presupuesto en modulos es"
+        " funcion del orden y NO se deduce de este: se mide aparte o queda `NO_MEDIDO`.",
         "- Un sujeto cuya cobertura de resolucion baje de 0,9 o con ficheros ilegibles queda"
         " fuera de los veredictos y se nombra en ellos.",
         "",
