@@ -646,6 +646,37 @@ reading of the core.** The reason is already on the page: the same `t` ordered t
 way and `t_prod` another (`H-P6-8`), and a reader holding `t` alone cannot tell which of the two they
 are looking at until they know the width.
 
+**The width is a function of the pair, not a third reading.** It looks like a quantity that needs the
+edges, and it does not: with `sigma < 1` it is a closed form in the two published numbers, in four
+regimes —
+
+> `w = sigma / (1 − sigma)` if `t ≥ sigma` and `t ≤ 1 − sigma`; `w = (1 − t) / (1 − sigma)` if `t ≥ sigma`
+> and `t > 1 − sigma`; `w = t / (1 − sigma)` if `t < sigma` and `t ≤ 1 − sigma`; `w = 1` if `t < sigma`
+> and `t > 1 − sigma`.
+
+All seven measured subjects fall in the third regime, and there the identity is not approximate: the
+interval's floor clamps to 0, so the instrument computes `t / (1 − sigma)` on both sides of the
+equality. The published widths are that expression — 0,001508 in `fastapi`, 0,066553 in `rich`,
+0,087209 in `aiohttp`, 0,279720 in `pydantic`, 0,637658 in `poetry`. Publishing the width therefore adds
+nothing a reader could not derive from the pair.
+
+What it adds is the proof of what the pair cannot do:
+
+> `w = 0` only when `sigma = 0`, or `t = 0`, or `t = 1`. For every subject with `0 < t < 1` and
+> `sigma > 0` the pair leaves the core undetermined, by construction and not by tolerance.
+
+Determination survives only in the corners where it is trivial: no test edges at all, and the core is
+`t`; no typed edges at all; or nothing but typed edges. This retires the threshold this page published
+in the last cut — "`t_prod` computed whenever the width exceeds 0,05, falsifier below 0,04" — as a rule
+with no algebraic content behind it. In the regime that holds, the width is increasing in `t` for fixed
+`sigma`, so the threshold separates subjects by how much typing they have and not by how uncertain the
+pair is: it fires on six of seven and exempts the one whose core is 0,1 % type edges by measure. A pair
+that is narrow because the subject does not type its core is not a pair that reads the subject.
+
+So the export gets shorter and unconditional. **(t, sigma, t_prod), always**: `t` and `sigma` are the
+protocol that makes two subjects comparable, `t_prod` is the reading, and the width is the receipt for
+why the protocol is not the reading.
+
 ### A seventh subject, measured after the law was sealed (`H-P6-10`)
 
 The six trees above are the material of the previous four cuts, and changing their number would move
@@ -691,11 +722,69 @@ What survives the cut is the part that was algebra and not induction. The identi
 r·alpha / (r·alpha + 1 − r)` reproduces the measured 0,498542 from `r` = 84/173 and `alpha` = 1,0534 on
 a tree that took no part in forming it — computed on the integers, not on the rounded cells of the
 table — and the sign lemma holds in all 14 subject-proxy cases now measured. The export to a scanner is
-therefore narrower than it looked last cut and harder: **(t, sigma) with its width, `t_prod` computed
-whenever the width exceeds 0,05, and no count of nodes published as the weight** — because the count's
-error has a sign, the sign is `alpha − 1`, and `alpha` exceeds 1 in three of these seven subjects.
+therefore narrower than it looked last cut and harder: **(t, sigma, t_prod), always, and no count of
+nodes published as the weight** — because the count's error has a sign, the sign is `alpha − 1`, and
+`alpha` exceeds 1 in three of these seven subjects.
 
-### Declared limits, each with its reader Resolution coverage is read as the ratio it is — `1 −
+### The shape of the core, and the file list it buys (`H-P6-11`)
+
+`t_prod` says how much of the core is type coupling. It does not say where. Two cores can carry the same
+`t_prod` with that mass on two module-contracts or spread over sixty, and only the first turns a
+diagnosis into an instruction somebody can execute — "harden these six files", not "reduce type
+coupling". So the fourth coordinate is the shape: the weight of type edges that both leave and arrive
+inside the production tree, counted by destination module, and the smallest number of those modules
+that covers half of it.
+
+Edges touching the test tree are excluded, which is `H-P6-8`'s partition applied to the spine: a test
+importing a core type measures the harness, not the core's coupling.
+
+Two clauses, sealed in the instrument with a synthetic bank before the cohort was read, each per subject
+and not on a cohort maximum (`H-P6-10` measured that a maximum hides 20-point inversions):
+
+- **`C1`, budget** — the half-coverage set is at most 20 % of the core's modules, in every subject.
+  Falsifier above 40 %; dead band `(20; 40] %`.
+- **`C2`, specificity** — covering half the total coupling never costs fewer modules than covering half
+  of the type coupling, in every subject. Falsifier `todas < tipo`, which would be a type graph more
+  diffuse than the graph containing it, and would leave nothing to harden.
+
+Fewer than three cores with a measurable spine is `NO_MEDIDO`: concentration over two subjects is an
+anecdote.
+
+| sujeto | t_prod | nucleo | destinos | tipo | mitad | mitad/nucleo | todas | todas/nucleo |
+|---|---|---|---|---|---|---|---|---|
+| `rich` | 6,7 % | 145 | 13 | 39 | 1 | 0,7 % | 8 | 5,5 % |
+| `textual` | 7,3 % | 576 | 65 | 150 | 6 | 1,0 % | 6 | 1,0 % |
+| `httpx` | 8,0 % | 23 | 5 | 7 | 2 | 8,7 % | 5 | 21,7 % |
+| `fastapi` | 0,1 % | 557 | 1 | 1 | 1 | 0,2 % | 1 | 0,2 % |
+| `pydantic` | 27,3 % | 68 | 28 | 78 | 6 | 8,8 % | 11 | 16,2 % |
+| `poetry` | 16,1 % | 193 | 35 | 102 | 5 | 2,6 % | 22 | 11,4 % |
+| `aiohttp` | 8,4 % | 89 | 15 | 29 | 5 | 5,6 % | 11 | 12,4 % |
+
+**`H-P6-11` is CONFIRMADA on 7 of 7** — the six cohort trees plus the seventh subject measured apart, so
+`aiohttp` takes part as material that did not produce the hypothesis. The worst budget is `pydantic` at
+0,44× its ceiling: 6 modules of 68 cover half of the 78 type edges its core receives, against the 20 % the
+clause allowed, and there the concentration is not a hypothesis — `pydantic.fields` alone takes 15 of the
+78. `rich` covers its half with one file (`rich/console.py`, 25 of 39); `httpx` with 2 of 23; `textual`
+with 6 of 576. `C2` holds 7 of 7, and in `textual` with equality, 6 against 6: its type spine and its
+whole coupling are equally concentrated, which is the case where the file list is the same either way.
+
+One subject passes vacuously and its own column says so. `fastapi`'s core takes a single type edge, in
+`fastapi.routing`, over a nucleus of 557 modules: `t_prod` = 0,1 %, one destination, one module to cover
+it. A budget of 0,2 % is not a spine; it is a tree that does not type its core. That is the declared
+limit of `C1`, and the reason `t_prod` stays the first coordinate of the export: the budget divides by
+the size of the core, so a core with no type coupling satisfies it for free.
+
+**What the fourth coordinate buys, in a currency the earlier three did not move.** `httpx` and `textual`
+sit 0,7 points apart on core share (8,0 % and 7,3 %) and 8,3× apart on budget (8,7 % of 23 modules
+against 1,0 % of 576). No earlier coordinate separates them: not `t` (5,6 % against 4,7 %), not the width
+(0,0795 against 0,0733), not `t_prod`. A `httpx` customer is told to harden 2 files of 23; a `textual`
+customer, 6 of 576 — and the two instructions are of different kinds: two module-contracts cover a fifth
+of a small graph, against six to cover a hundredth of a large one. That is the step from a figure to a
+work order, and it is the only one of the four coordinates that names files.
+
+### Declared limits, each with its reader
+
+Resolution coverage is read as the ratio it is — `1 −
 sin_resolver / aristas` — and not printed, because a ratio copied next to its own two addends is the
 figure that goes stale first: it exiled `poetry` at 0,798 on a page whose table already carried the
 380 and the 1 501 that produce it. Anything below 0,9 puts a subject out of the verdict, and the run
@@ -731,6 +820,8 @@ git clone -q --depth 1 https://github.com/alexisromtz-lab/alexisromtz-lab /tmp/v
 python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones \
   --t-por-origen --por-destino --proxy-sigma && \
 python3 -B /tmp/vin/tools/fase_py.py --h-p6-10 /tmp/vin/medicion_fase.json \
+  --cache ~/.cache/fase-py/clones && \
+python3 -B /tmp/vin/tools/fase_py.py --espina /tmp/vin/medicion_fase.json \
   --cache ~/.cache/fase-py/clones
 ```
 
@@ -740,7 +831,9 @@ timestamp, the interpreter and the argv that produced them, and `tests/test_fase
 number here and a number there disagree. A reader who trusts neither can read the JSON and skip both.
 The seventh subject has its own capture for the same reason: `medicion_oos.json` is written by the run
 that clones it and **read before cloning** on the next one, so an out-of-sample row costs no network to
-re-verify — and a pin that moves invalidates the stored row instead of silently reusing it.
+re-verify — and a pin that moves invalidates the stored row instead of silently reusing it. The spine
+table has a third: `medicion_espina.json` carries the weight of every destination module, so the file
+list under it is recomputed offline, and the run reuses its rows while all seven pins stand.
 
 ## What the reader cannot tell you
 

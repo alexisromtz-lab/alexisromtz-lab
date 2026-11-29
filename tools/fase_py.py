@@ -1212,9 +1212,9 @@ def tabla_espina(filas) -> str:
     tipo. `mitad` es el numero minimo de modulos que cubren la mitad de esa masa, y
     `mitad/nucleo` lo pone en el unico denominador que un cliente puede comprar: su arbol.
     """
-    cab = ("| sujeto | nucleo | destinos | tipo | mitad | mitad/nucleo"
+    cab = ("| sujeto | t_prod | nucleo | destinos | tipo | mitad | mitad/nucleo"
            " | todas | todas/nucleo |")
-    sep = "|---" * 8 + "|"
+    sep = "|---" * 9 + "|"
     lineas = [cab, sep]
     for f in filas:
         v_prod = f.get("fich_prod") or 0
@@ -1224,7 +1224,8 @@ def tabla_espina(filas) -> str:
         razon = _pct(k_tipo / v_prod) if k_tipo and v_prod else "—"
         razon_t = _pct(k_todas / v_prod) if k_todas and v_prod else "—"
         lineas.append(
-            f"| `{f['sujeto']}` | {v_prod} | {len(tipo)} | {sum(tipo.values())}"
+            f"| `{f['sujeto']}` | {_pct(f.get('t_prod'))} | {v_prod}"
+            f" | {len(tipo)} | {sum(tipo.values())}"
             f" | {k_tipo if k_tipo else '—'} | {razon}"
             f" | {k_todas if k_todas else '—'} | {razon_t} |"
         )
@@ -1342,7 +1343,8 @@ def _correr_espina(captura: pathlib.Path, cache) -> int:
                 m = _medir(raiz)
                 filas.append({
                     "sujeto": etiqueta, "commit": sha, "nota": nota,
-                    "fich_prod": m["fich_prod"], "espina": m["espina"],
+                    "t_prod": m.get("t_prod"), "fich_prod": m["fich_prod"],
+                    "espina": m["espina"],
                     "cobertura": m["cobertura"], "fallos_parse": m["fallos_parse"],
                 })
             gramatica = "%d.%d.%d" % sys.version_info[:3]
@@ -1656,7 +1658,8 @@ def self_test() -> int:
             """Fila sintetica con espina: pesos por modulo destino, no cuotas."""
             todas = list(wtodas if wtodas is not None else wtype)
             return {
-                "sujeto": nombre, "fich_prod": v_prod, "cobertura": 1.0, "fallos_parse": [],
+                "sujeto": nombre, "fich_prod": v_prod, "t_prod": 0.05,
+                "cobertura": 1.0, "fallos_parse": [],
                 "espina": {
                     "type": {f"d{i}": n for i, n in enumerate(wtype)},
                     "import": {f"d{i}": n for i, n in enumerate(todas)},
@@ -1684,7 +1687,7 @@ def self_test() -> int:
         ok.append(("hp611-sin-espina", _h_p6_11(
             cerrada + [fe("v", 20, [])]).startswith("H-P6-11 CONFIRMADA")))
         ok.append(("hp611-tabla-columnas",
-                   {len(t.split("|")) for t in tabla_espina(cerrada).splitlines()} == {10}))
+                   {len(t.split("|")) for t in tabla_espina(cerrada).splitlines()} == {11}))
         # La espina NO cuenta el arbol de pruebas: si las contase, `tests` apareceria como
         # destino dominante en el nucleo, que es justo el artefacto que H-P6-10 midio.
         esp = raiz / "esp_root" / "esp"

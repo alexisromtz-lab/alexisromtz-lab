@@ -606,5 +606,150 @@ class FueraDeMuestra(unittest.TestCase):
         self.assertTrue(f._h_p6_10(self.cohorte, self.medido).startswith("H-P6-10"))
 
 
+class Ancho(unittest.TestCase):
+    """El ancho del intervalo es una FUNCION del par, y no una tercera lectura.
+
+    Lo que se somete a prueba no es el instrumento —`_ancho` calcula los dos extremos y los
+    resta— sino la afirmacion publicada: que la formula cerrada lo reproduce sin informacion
+    extra, y que la determinacion del nucleo solo ocurre en los rincones degenerados. Si el
+    ancho fuese una medicion independiente, el umbral de 0,05 tendria contenido; como es una
+    funcion de (t, sigma), el umbral solo separa sujetos por cuanto se tipan.
+    """
+
+    def setUp(self):
+        self.filas = json.loads((RAIZ / "medicion_fase.json").read_text(
+            encoding="utf-8"))["filas"]
+        self.filas += json.loads((RAIZ / "medicion_oos.json").read_text(
+            encoding="utf-8"))["filas"]
+
+    @staticmethod
+    def _regimen(t, sigma):
+        if t >= sigma:
+            return "A1" if t <= 1 - sigma else "A2"
+        return "B1" if t <= 1 - sigma else "B2"
+
+    def test_1_la_formula_cerrada_reproduce_el_ancho_medido(self):
+        for m in self.filas:
+            t = m["type"] / m["aristas"]
+            sigma = f._sigma(m)
+            cerrado = {"A1": sigma / (1 - sigma),
+                       "A2": (1 - t) / (1 - sigma),
+                       "B1": t / (1 - sigma),
+                       "B2": 1.0}[self._regimen(t, sigma)]
+            self.assertAlmostEqual(f._ancho(m), cerrado, delta=1e-15, msg=m["sujeto"])
+
+    def test_2_los_siete_caen_en_el_mismo_regimen(self):
+        regimenes = {self._regimen(m["type"] / m["aristas"], f._sigma(m))
+                     for m in self.filas}
+        self.assertEqual(regimenes, {"B1"})
+        self.assertEqual(len(self.filas), 7)
+
+    def test_3_solo_los_rincones_determinan_el_nucleo(self):
+        aristas = 1000
+        sin_pruebas = _fila(aristas=aristas, type=100, origen_test=0, origen_prod=900,
+                            tipo_test=0, tipo_prod=100)
+        sin_tipos = _fila(aristas=aristas, type=0, origen_test=300, origen_prod=700,
+                          tipo_test=0, tipo_prod=0)
+        todo_tipo = _fila(aristas=aristas, type=aristas, origen_test=300,
+                          origen_prod=700, tipo_test=300, tipo_prod=700)
+        generico = _fila(aristas=aristas, type=100, origen_test=300, origen_prod=700,
+                         tipo_test=10, tipo_prod=90)
+        for f_ in (sin_pruebas, sin_tipos, todo_tipo):
+            self.assertEqual(f._ancho(f_), 0.0, f_["sujeto"])
+        self.assertGreater(f._ancho(generico), 0.0)
+
+    def test_4_el_umbral_se_retiro_de_la_pagina(self):
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        # la regla se retira como INSTRUCCION; se cita para poder retirarla
+        self.assertNotIn("whenever the width exceeds 0,05, and no count", pagina)
+        self.assertIn("This retires the threshold", pagina)
+        self.assertIn("**(t, sigma, t_prod), always**", pagina)
+        self.assertIn("`w = 0` only when `sigma = 0`, or `t = 0`, or `t = 1`", pagina)
+
+    def test_5_el_par_no_separa_httpx_de_textual_y_la_espina_si(self):
+        espina = {x["sujeto"]: x for x in json.loads(
+            (RAIZ / "medicion_espina.json").read_text(encoding="utf-8"))["filas"]}
+        httpx, textual = espina["httpx"], espina["textual"]
+        t_prod = (httpx["t_prod"], textual["t_prod"])
+        # Mismo nucleo de tipo (0,7 puntos) y presupuestos que difieren 8,3 veces.
+        self.assertLess(abs(t_prod[0] - t_prod[1]), 0.01)
+        k = [f._cubre(list(f._masa_espina(x, "type").values())) / x["fich_prod"]
+             for x in (httpx, textual)]
+        self.assertAlmostEqual(k[0] / k[1], 8.35, delta=0.02)
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        self.assertIn("8,3× apart on budget", pagina)
+        self.assertIn("harden 2 files of 23", pagina)
+
+
+class Espina(unittest.TestCase):
+    """La cuarta coordenada: la captura de la espina es su corrida y la pagina la cita.
+
+    `medicion_espina.json` no reescribe `medicion_fase.json`: la cohorte de seis esta citada
+    en cuatro tablas y en dos veredictos. El septimo sujeto entra aqui porque la espina es
+    una propiedad del arbol, no de la muestra, y se publica junto a la cohorte que la sostiene.
+    """
+
+    def setUp(self):
+        self.carga = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))
+        self.filas = self.carga["filas"]
+
+    def test_1_la_captura_declara_origen_y_siete_sujetos(self):
+        self.assertEqual(len(self.filas), 7)
+        self.assertTrue(self.carga["medido_en"].endswith("+00:00"))
+        self.assertIn("--espina", self.carga["comando"])
+        # ningun pin se movio: cada fila empieza por el sha que el sujeto declara
+        pines = {s["etiqueta"]: s["pin"] for s in f.SUJETOS}
+        pines[f.OOS["etiqueta"]] = f.OOS["pin"]
+        for fila in self.filas:
+            self.assertTrue(pines[fila["sujeto"]].startswith(fila["commit"]),
+                            (fila["sujeto"], fila["commit"], pines[fila["sujeto"]]))
+        self.assertEqual([x["sujeto"] for x in self.filas][-1], f.OOS["etiqueta"])
+
+    def test_2_tabla_publicada_igual_a_la_medida(self):
+        filas = TablaPublicada._tabla(
+            "| sujeto | t_prod | nucleo | destinos | tipo | mitad | mitad/nucleo"
+            " | todas | todas/nucleo |")
+        self.assertEqual([c[0] for c in filas], [x["sujeto"] for x in self.filas])
+        for celda, m in zip(filas, self.filas):
+            tipo, todas = f._masa_espina(m, "type"), f._masa_espina(m)
+            k_tipo = f._cubre(list(tipo.values()))
+            k_todas = f._cubre(list(todas.values()))
+            self.assertEqual((int(celda[2]), int(celda[3]), int(celda[4])),
+                             (m["fich_prod"], len(tipo), sum(tipo.values())), celda[0])
+            self.assertEqual((int(celda[5]), int(celda[7])), (k_tipo, k_todas), celda[0])
+            for txt, valor in ((celda[1], m["t_prod"]), (celda[6], k_tipo / m["fich_prod"]),
+                               (celda[8], k_todas / m["fich_prod"])):
+                self.assertAlmostEqual(TablaPublicada._num(txt), valor, delta=6e-4,
+                                       msg=celda[0])
+
+    def test_3_el_veredicto_de_la_pagina_es_el_del_instrumento(self):
+        veredicto = f._h_p6_11(self.filas)
+        self.assertTrue(veredicto.startswith("H-P6-11 CONFIRMADA"), veredicto)
+        self.assertIn("C1 CONFIRMADA", veredicto)
+        self.assertIn("C2 CONFIRMADA", veredicto)
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        self.assertIn("`H-P6-11` is CONFIRMADA on 7 of 7", pagina)
+        # el peor presupuesto y el margen se publican con su valor computado, no a mano
+        peor = max(f._cubre(list(f._masa_espina(m, "type").values())) / m["fich_prod"]
+                   for m in self.filas)
+        self.assertIn(f"{peor * 100:.1f}".replace(".", ",") + " %", pagina)
+        self.assertIn(f"{peor / 0.20:.2f}".replace(".", ",") + "×", pagina)
+
+    def test_4_la_espina_solo_cuenta_el_nucleo(self):
+        for m in self.filas:
+            for clase in f.CLASES:
+                for destino in m["espina"][clase]:
+                    self.assertNotIn("tests.", destino, (m["sujeto"], clase))
+                    self.assertNotIn(".tests", destino, (m["sujeto"], clase))
+
+    def test_5_la_cohorte_citada_no_se_reescribio(self):
+        cohorte = json.loads((RAIZ / "medicion_fase.json").read_text(
+            encoding="utf-8"))["filas"]
+        self.assertEqual(len(cohorte), 6)
+        self.assertEqual([x["sujeto"] for x in cohorte],
+                         [s["etiqueta"] for s in f.SUJETOS])
+
+
 if __name__ == "__main__":
     unittest.main()
