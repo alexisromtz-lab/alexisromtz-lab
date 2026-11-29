@@ -1059,7 +1059,13 @@ uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab fase-py --suje
 `--escalera` prints the three rungs, the residue and the reader a tree needs; `--ciego` prints this
 section's table and the level. No third-party dependency is installed — the manifest declares `dependencies
 = []` and a floor measured, not guessed: the report comes out byte for byte identical under CPython 3.9.6
-and 3.14.8, so the floor is `>=3.9`. The Python/TypeScript boundary declared above holds word for word for
+and 3.14.8, so the floor is `>=3.9`.
+
+`RUTA` is the import root, not the package inside it: point it at the directory that contains the package.
+An `__init__.py` sitting at the root *is* the root, so it is not indexed as a module inside itself, and its
+imports never enter the universe. That is a convention, and it used to be a silent one; the instrument now
+warns on stderr when it sees that shape, because a denominator that shrinks without saying so invalidates
+every quotient on this page at once. The Python/TypeScript boundary declared above holds word for word for
 this section: `sys.path` resolution is the universe, and a monorepo resolved through `exports`, `paths` and
 `node_modules` is not described by any number on this page.
 

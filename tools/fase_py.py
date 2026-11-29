@@ -246,6 +246,23 @@ def _indice(raiz: pathlib.Path):
     return modulos, colisiones
 
 
+def _aviso_raiz_paquete(raiz: pathlib.Path):
+    """La RUTA que se pasa es el ARBOL, no el paquete de dentro.
+
+    `_indice` deja fuera el `__init__.py` de la raiz porque ahi ES la raiz, no un modulo
+    dentro de ella (linea `if not partes: continue`). Consecuencia medible: apuntar a
+    `mipaq/` en vez de al directorio que lo contiene mide dos ficheros de tres y pierde
+    las importaciones del `__init__` sin contarlas como `sin_resolver` — el denominador
+    de todas las cuotas se encoge en silencio, que es justo lo que el contrato prohibe.
+    Se avisa; no se inventa un nombre para un modulo que no tiene uno.
+    """
+    if (raiz / "__init__.py").is_file():
+        return (f"{raiz.name}: aviso — la raiz tiene __init__.py y no se cuenta como"
+                " modulo (la raiz es el arbol, no un paquete dentro de si misma)."
+                " Pasa el directorio que la CONTIENE para medirla como paquete.")
+    return None
+
+
 def _destino(candidatos, modulos):
     """Primer candidato que existe, del mas especifico al mas general."""
     for c in sorted(candidatos, key=len, reverse=True):
@@ -2814,6 +2831,23 @@ def self_test() -> int:
             and "N3 orden profunda: 1 sujeto(s)" in _precios(
                 [fr15("s", {"t0": 1, "a": 99}, {"a": 100}, {}), bajo, tres])))
 
+        # La RUTA es el arbol, no el paquete de dentro: un `__init__.py` en la raiz no se
+        # indexa —es la raiz— y sus importaciones se pierden del universo. Se avisa, porque
+        # un denominador que encoge en silencio invalida todas las cuotas a la vez.
+        with tempfile.TemporaryDirectory() as td:
+            con_init = pathlib.Path(td) / "paquete"
+            con_init.mkdir()
+            (con_init / "__init__.py").write_text("", encoding="utf-8")
+            sin_init = pathlib.Path(td) / "arbol"
+            sin_init.mkdir()
+            (sin_init / "mod.py").write_text("", encoding="utf-8")
+            ok.append(("p616-aviso-raiz-paquete",
+                       "Pasa el directorio que la CONTIENE"
+                       in (_aviso_raiz_paquete(con_init) or "")
+                       and _aviso_raiz_paquete(sin_init) is None))
+            ok.append(("p616-raiz-no-es-modulo",
+                       _indice(con_init)[0] == {} and "mod" in _indice(sin_init)[0]))
+
         # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
         # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
         def capa(filas, gram="3.14.8"):
@@ -2996,6 +3030,9 @@ def main() -> int:
                 ["git", "-C", str(raiz), "rev-parse", "--short", "HEAD"],
                 capture_output=True, text=True,
             ).stdout.strip() or "local"
+            aviso = _aviso_raiz_paquete(raiz)
+            if aviso:
+                print(aviso, file=sys.stderr)
             objetivo.append((etiqueta, raiz, sha, ""))
     else:
         base = pathlib.Path(args.cache) if args.cache else pathlib.Path(tempfile.mkdtemp())

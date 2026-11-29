@@ -1319,5 +1319,54 @@ class Paquete(unittest.TestCase):
             self.assertIn(verbo, salida.stdout)
 
 
+class RaizDelUniverso(unittest.TestCase):
+    """La RUTA que se pasa es el arbol, no el paquete de dentro.
+
+    Un `__init__.py` en la raiz ES la raiz, asi que no se indexa como modulo de si misma y
+    sus importaciones no entran en el universo. El silencio ahi encoge el denominador de
+    todas las cuotas de la pagina a la vez, asi que el instrumento avisa por `stderr` —la
+    salida publicada no cambia— y este banco lo ata al aviso y a la pagina.
+    """
+
+    def _arbol(self, td):
+        paquete = Path(td) / "paquete"
+        paquete.mkdir()
+        (paquete / "__init__.py").write_text("import os\nfrom .util import x\n",
+                                             encoding="utf-8")
+        (paquete / "util.py").write_text("x = 1\n", encoding="utf-8")
+        return paquete
+
+    def test_1_el_aviso_nombra_la_salida(self):
+        with tempfile.TemporaryDirectory() as td:
+            paquete = self._arbol(td)
+            self.assertIn("Pasa el directorio que la CONTIENE", f._aviso_raiz_paquete(paquete))
+            self.assertIsNone(f._aviso_raiz_paquete(paquete.parent))
+
+    def test_2_el_aviso_es_la_medida_y_no_un_adorno(self):
+        """Lo que el aviso describe, medido: el `__init__` de la raiz no entra en el universo."""
+        with tempfile.TemporaryDirectory() as td:
+            paquete = self._arbol(td)
+            dentro, _ = f._indice(paquete)
+            fuera, _ = f._indice(paquete.parent)
+            self.assertEqual(sorted(dentro), ["util"])
+            self.assertIn("paquete", fuera)
+            self.assertIn("paquete.util", fuera)
+
+    def test_3_el_cli_avisa_por_stderr(self):
+        with tempfile.TemporaryDirectory() as td:
+            paquete = self._arbol(td)
+            salida = subprocess.run(
+                [sys.executable, "-B", str(HERRAMIENTA), "--sujeto", f"mio={paquete}"],
+                capture_output=True, text=True)
+            self.assertEqual(salida.returncode, 0, salida.stderr)
+            self.assertIn("Pasa el directorio que la CONTIENE", salida.stderr)
+            self.assertNotIn("Pasa el directorio que la CONTIENE", salida.stdout)
+
+    def test_4_la_pagina_declara_la_convencion(self):
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        self.assertIn("point it at the directory that contains the package", pagina)
+        self.assertIn("warns on stderr", pagina)
+
+
 if __name__ == "__main__":
     unittest.main()
