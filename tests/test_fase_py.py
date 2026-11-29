@@ -21,6 +21,9 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
                                                    mide el arnes y no el nucleo: ranking invertido
   · una cuota de nodos leida como `sigma`       -> `sigma` es de aristas: el proxy solo acierta
                                                    si las dos densidades de import coinciden
+  · una muestra elegida despues de ver el numero -> el pin del septimo sujeto va sellado antes de
+                                                   clonar y su captura es propia, no una fila mas
+                                                   de la cohorte que ya esta citada
 """
 
 from __future__ import annotations
@@ -536,6 +539,71 @@ class TablaPublicada(unittest.TestCase):
         alfa_lineas = (pyd["origen_test"] / pyd["lineas_test"]) / (
             pyd["origen_prod"] / pyd["lineas_prod"])
         self.assertIn(f"{alfa_lineas:.3f}".replace(".", ","), pagina)
+
+
+class FueraDeMuestra(unittest.TestCase):
+    """La fila del septimo sujeto ES su corrida, y su pin no se movio despues de verla.
+
+    `medicion_oos.json` es una captura propia y no una septima fila de `medicion_fase.json`:
+    la cohorte de seis esta citada y el veredicto de H-P6-9 es funcion de esa cohorte, asi que
+    anadirle un arbol reescribiria cuatro tablas y un veredicto ya publicados.
+    """
+
+    def setUp(self):
+        self.cohorte = json.loads((RAIZ / "medicion_fase.json").read_text(
+            encoding="utf-8"))["filas"]
+        self.carga = json.loads((RAIZ / "medicion_oos.json").read_text(encoding="utf-8"))
+        self.medido = self.carga["filas"][0]
+
+    def test_1_el_sujeto_se_sello_antes_de_medirlo(self):
+        self.assertEqual(len(self.carga["filas"]), 1)
+        self.assertEqual(self.medido["sujeto"], f.OOS["etiqueta"])
+        self.assertTrue(f.OOS["pin"].startswith(self.medido["commit"]),
+                        (f.OOS["pin"], self.medido["commit"]))
+        self.assertNotIn(self.medido["sujeto"], [x["sujeto"] for x in self.cohorte])
+        self.assertTrue(self.carga["medido_en"].endswith("+00:00"))
+        self.assertIn("--h-p6-10", self.carga["comando"])
+
+    def test_2_tabla_publicada_igual_a_la_medida(self):
+        filas = TablaPublicada._tabla(
+            "| sujeto | commit | aristas | tipo | sigma | r_fich | alpha | t | t_prod | ancho |")
+        self.assertEqual(len(filas), 1)
+        celda, m = filas[0], self.medido
+        self.assertEqual((celda[0], celda[1]), (m["sujeto"], m["commit"]))
+        self.assertEqual((int(celda[2]), int(celda[3])), (m["aristas"], m["type"]))
+        sigma = m["origen_test"] / m["aristas"]
+        r_fich = m["fich_test"] / m["ficheros"]
+        alpha = (m["origen_test"] / m["fich_test"]) / (m["origen_prod"] / m["fich_prod"])
+        esperado = (sigma, r_fich, alpha, m["type"] / m["aristas"],
+                    m["tipo_prod"] / m["origen_prod"], f._ancho(m))
+        for txt, valor in zip(celda[4:10], esperado):
+            self.assertAlmostEqual(TablaPublicada._num(txt), valor, delta=6e-4, msg=celda[0])
+
+    def test_3_el_veredicto_de_la_pagina_es_el_del_instrumento(self):
+        veredicto = f._h_p6_10(self.cohorte, self.medido)
+        self.assertTrue(veredicto.startswith("H-P6-10 PARCIAL"), veredicto)
+        self.assertIn("C1 REFUTADA (falsador)", veredicto)
+        self.assertIn("C2 CONFIRMADA", veredicto)
+        self.assertIn("C3 CONFIRMADA", veredicto)
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        self.assertIn("`H-P6-10` is PARCIAL", pagina)
+        # las dos cifras que el veredicto nombra se publican, no se teclean
+        m = self.medido
+        d_fich = (m["origen_test"] / m["aristas"] - m["fich_test"] / m["ficheros"]) * 100
+        self.assertIn("+" + f"{d_fich:.1f}".replace(".", ",") + " points", pagina)
+        self.assertIn(f"{f._ancho(m) * 100:.2f}".replace(".", ",") + " %", pagina)
+
+    def test_4_la_identidad_se_reproduce_fuera_de_muestra(self):
+        m = self.medido
+        r = m["fich_test"] / m["ficheros"]
+        alpha = (m["origen_test"] / m["fich_test"]) / (m["origen_prod"] / m["fich_prod"])
+        sigma = m["origen_test"] / m["aristas"]
+        self.assertAlmostEqual(r * alpha / (r * alpha + 1 - r), sigma, delta=1e-12)
+        self.assertEqual(sigma > r, alpha > 1)
+
+    def test_5_la_cohorte_citada_sigue_teniendo_seis(self):
+        self.assertEqual(len(self.cohorte), 6)
+        self.assertTrue(f._h_p6_10(self.cohorte, self.medido).startswith("H-P6-10"))
 
 
 if __name__ == "__main__":

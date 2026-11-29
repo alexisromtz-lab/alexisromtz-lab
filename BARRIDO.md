@@ -646,6 +646,55 @@ reading of the core.** The reason is already on the page: the same `t` ordered t
 way and `t_prod` another (`H-P6-8`), and a reader holding `t` alone cannot tell which of the two they
 are looking at until they know the width.
 
+### A seventh subject, measured after the law was sealed (`H-P6-10`)
+
+The six trees above are the material of the previous four cuts, and changing their number would move
+every table already cited plus a verdict that is a function of the cohort. So the seventh subject is
+measured apart from them: `aiohttp` pinned at `34cd9be` **before** its tree was cloned, in its own dated
+capture, with the verdict read against the capture of the six and never against the working tree.
+
+Bands sealed in the instrument with a synthetic bank and no data: `C1` `sigma < r_fich`, that is
+`alpha < 1`, a direction that held in 4 of 6 and therefore had to be sealed with its own falsifier —
+`sigma − r_fich > 1,0 pp`, dead band `(0; 1,0] pp`. `C2` the width of the interval on `t_prod` above
+0,05, falsifier below 0,04, dead band `[0,04; 0,05]`. `C3` the seventh subject takes a different rank
+by `t` and by `t_prod` inside the cohort of seven, falsifier the same rank — the question being whether
+the non-injectivity found in `poetry` and `pydantic` survives a subject that did not produce it.
+
+| sujeto | commit | aristas | tipo | sigma | r_fich | alpha | t | t_prod | ancho |
+|---|---|---|---|---|---|---|---|---|---|
+| `aiohttp` | `34cd9be` | 686 | 30 | 49,9 % | 48,5 % | 1,0534 | 4,4 % | 8,4 % | 0,0872 |
+
+**`H-P6-10` is PARCIAL, and the clause that falls is the one about direction.** `C1` is REFUTADA by
+its falsifier: `sigma` = 49,9 % against a file share of 48,5 %, a deviation of **+1,3 points** where the
+gate admitted at most one. It is the first subject in seven where the count of files *under*predicts the
+weight, and the algebra had already said it would be: `alpha` = 1,0534, the two densities 5,3 % apart.
+Counting files misses `sigma` by 1,3 points and counting lines misses it by 21,4 — the opposite order
+from the cohort, because `aiohttp` carries 71,2 % of its lines and only 49,9 % of its edges in the test
+tree. `C2` of `H-P6-9` is a claim about maxima and it survives this subject — 0,2136 for lines against
+0,3264 for files, still inside the 0,02 gate — but its *per-subject* reading does not survive at all.
+The invariant was never the count: it is `alpha`.
+
+`C2` is CONFIRMADA and it is the expensive one. The pair leaves `t_prod` in **[0; 8,72 %]**, and the
+core actually measured is 8,43 %, sitting against the ceiling of its own interval: for this subject the
+pair says nothing that a scanner could use, and the width is larger than the core share it is supposed
+to bound. `C3` is CONFIRMADA with room: `aiohttp` ranks **5th by `t`** (4,4 %, behind `poetry`, `httpx`,
+`rich` and `textual`) and **3rd by `t_prod`** (8,4 %, behind `pydantic` and `poetry`). A reader holding
+`t` alone would file it among the least typed trees on the page; its core is the third most typed.
+
+The mixture law gets a third witness here, and the cleanest one. `sigma` = 49,9 % and `t_test` = 0,29 %
+— one type edge in 342, because `aiohttp`'s tests barely import `TYPE_CHECKING` at all — so
+`t = 0,501·8,43 % + 0,499·0,29 %` reproduces the published 4,37 %. Publishing `t` alone halves the
+coupling of that core, a factor of 1,93, and the halving is not noise: it is the weight of a test tree
+that is half the graph by edges and empty of type imports.
+
+What survives the cut is the part that was algebra and not induction. The identity `sigma =
+r·alpha / (r·alpha + 1 − r)` reproduces the measured 0,498542 from `r` = 84/173 and `alpha` = 1,0534 on
+a tree that took no part in forming it — computed on the integers, not on the rounded cells of the
+table — and the sign lemma holds in all 14 subject-proxy cases now measured. The export to a scanner is
+therefore narrower than it looked last cut and harder: **(t, sigma) with its width, `t_prod` computed
+whenever the width exceeds 0,05, and no count of nodes published as the weight** — because the count's
+error has a sign, the sign is `alpha − 1`, and `alpha` exceeds 1 in three of these seven subjects.
+
 ### Declared limits, each with its reader Resolution coverage is read as the ratio it is — `1 −
 sin_resolver / aristas` — and not printed, because a ratio copied next to its own two addends is the
 figure that goes stale first: it exiled `poetry` at 0,798 on a page whose table already carried the
@@ -680,13 +729,18 @@ Reproduce, at the commits above, pinned inside the tool:
 ```bash
 git clone -q --depth 1 https://github.com/alexisromtz-lab/alexisromtz-lab /tmp/vin && \
 python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones \
-  --t-por-origen --por-destino --proxy-sigma
+  --t-por-origen --por-destino --proxy-sigma && \
+python3 -B /tmp/vin/tools/fase_py.py --h-p6-10 /tmp/vin/medicion_fase.json \
+  --cache ~/.cache/fase-py/clones
 ```
 
 Every table above is read from one dated capture rather than retyped, which is what keeps a row from
 drifting away from its instrument: `--captura medicion_fase.json` writes the six rows with the
 timestamp, the interpreter and the argv that produced them, and `tests/test_fase_py.py` fails when a
 number here and a number there disagree. A reader who trusts neither can read the JSON and skip both.
+The seventh subject has its own capture for the same reason: `medicion_oos.json` is written by the run
+that clones it and **read before cloning** on the next one, so an out-of-sample row costs no network to
+re-verify — and a pin that moves invalidates the stored row instead of silently reusing it.
 
 ## What the reader cannot tell you
 

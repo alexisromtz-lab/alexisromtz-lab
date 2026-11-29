@@ -1,0 +1,62 @@
+{
+  "medido_en": "2026-11-29T03:24:45+00:00",
+  "comando": "python3.14 tools/fase_py.py --h-p6-10 medicion_fase.json --cache /Users/marlene/.cache/fase-py/clones",
+  "gramatica": "3.14.8",
+  "filas": [
+    {
+      "sujeto": "aiohttp",
+      "commit": "34cd9be",
+      "nota": "clonado",
+      "ficheros": 173,
+      "aristas": 686,
+      "import": 655,
+      "deferred": 1,
+      "type": 30,
+      "d": 0.0015,
+      "t": 0.0437,
+      "sobreconteo": 0.0452,
+      "origen_prod": 344,
+      "origen_test": 342,
+      "tipo_prod": 29,
+      "tipo_test": 1,
+      "t_prod": 0.0843,
+      "t_test": 0.0029,
+      "fich_prod": 89,
+      "fich_test": 84,
+      "lineas_prod": 30687,
+      "lineas_test": 75901,
+      "r_fich": 0.4855,
+      "r_lineas": 0.7121,
+      "t_destinos": 15,
+      "t_only": 0,
+      "rho_reserva": 0.0,
+      "t_top1": 0.1333,
+      "t_top3": 0.3667,
+      "t_ranking": [
+        [
+          "aiohttp.web_app",
+          4
+        ],
+        [
+          "aiohttp.web_request",
+          4
+        ],
+        [
+          "aiohttp.client",
+          3
+        ]
+      ],
+      "ciclos_todas": 1,
+      "modulos_todas": 43,
+      "ciclos_import": 1,
+      "modulos_import": 15,
+      "sin_resolver": 3,
+      "externos_prefix": 0,
+      "cobertura": 0.9956,
+      "colisiones": 0,
+      "guardas_indecisas": 2,
+      "p563": 2,
+      "fallos_parse": []
+    }
+  ]
+}
