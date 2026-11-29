@@ -1370,19 +1370,20 @@ def _h_p6_12(filas) -> str:
         nombres = {n for n, _ in c_tipo}
         comunes = sorted(nombres & {n for n, _ in c_run})
         cabeza = sorted(ejecutado.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        presentes = sum(1 for n in nombres if n in ejecutado)
         medidos.append((f["sujeto"], len(comunes), len(nombres), cabeza in nombres,
-                        sorted(nombres - set(comunes)), cabeza))
+                        sorted(nombres - set(comunes)), cabeza, presentes))
     if len(medidos) < 3:
         return ("H-P6-12 NO_MEDIDO: la recuperacion sobre menos de tres sujetos es una"
                 " anecdota; hacen falta al menos tres nucleos con espina y runtime medibles.")
     fallos_c1 = [m for m in medidos if 2 * m[1] < m[2]]
     banda_c1 = [m for m in medidos if not (2 * m[1] < m[2]) and 4 * m[1] < 3 * m[2]]
     if fallos_c1:
-        n, comunes, total, _, faltan, _ = fallos_c1[0]
+        n, comunes, total, _, faltan, _, _ = fallos_c1[0]
         c1 = (f"C1 REFUTADA (falsador): en `{n}` el grafo ejecutado nombra {comunes} de"
               f" {total} modulos de la lista de tipo; faltan {', '.join(faltan[:3])}")
     elif banda_c1:
-        n, comunes, total, _, faltan, _ = banda_c1[0]
+        n, comunes, total, _, faltan, _, _ = banda_c1[0]
         c1 = (f"C1 EN BANDA MUERTA: en `{n}` la recuperacion es {comunes} de {total}, entre"
               f" la mitad y los tres cuartos; falta {', '.join(faltan[:3])}")
     else:
@@ -1391,9 +1392,10 @@ def _h_p6_12(filas) -> str:
               " modulos de la lista de tipo desde el grafo ejecutado")
     fuera = [m for m in medidos if not m[3]]
     if fuera:
-        n, comunes, total, _, faltan, cabeza = fuera[0]
-        c2 = (f"C2 REFUTADA (falsador): en `{n}` el destino mas cargado en ejecucion"
-              f" (`{cabeza}`) no esta en la espina de tipo ({comunes} de {total})")
+        n, comunes, total, _, faltan, cabeza, _ = fuera[0]
+        c2 = (f"C2 REFUTADA (falsador): en {len(fuera)} de {len(medidos)} nucleos el destino"
+              f" mas cargado en ejecucion queda fuera de la espina de tipo; el primero, en"
+              f" `{n}` (`{cabeza}`, {comunes} de {total})")
     else:
         c2 = (f"C2 CONFIRMADA: el destino mas cargado en ejecucion esta en la espina de tipo"
               f" en {len(medidos)} de {len(medidos)} nucleos medidos")
@@ -1408,9 +1410,14 @@ def _h_p6_12(filas) -> str:
                   " el orden, no descubre los modulos.")
     elif not n_ok:
         cabeza_v = "H-P6-12 REFUTADA"
-        cuerpo = (" La espina de tipo no se deduce del grafo ejecutado: quien publique la"
-                  " lista a blindar tiene que resolver anotaciones, y eso separa el"
-                  " instrumento ligero del que vende la remediacion dirigida.")
+        presentes = sum(m[6] for m in medidos)
+        listados = sum(m[2] for m in medidos)
+        cuerpo = (f" Los {listados} modulos de la lista si se cargan en ejecucion"
+                  f" ({presentes} de {listados} presentes en el grafo), pero el prefijo de la"
+                  " mitad no se conserva: la lista es el prefijo de un ranking y el ranking"
+                  " cambia al reproyectar las masas. Quien publique la lista a blindar tiene"
+                  " que resolver anotaciones, y eso separa el instrumento ligero del que"
+                  " vende la remediacion dirigida.")
     else:
         cabeza_v = "H-P6-12 PARCIAL"
         cuerpo = (" El grafo ejecutado acierta la cabeza pero no la cola de la lista: la"
@@ -1495,9 +1502,12 @@ def _informe_texto(fuentes):
         lineas.append(f"| lista de la mitad (tipo) | {lista} |")
         if c_tipo and c_run:
             comunes = {n for n, _ in c_tipo} & {n for n, _ in c_run}
+            presentes = sum(1 for n, _ in c_tipo if n in ejecutado)
             faltan = sorted({n for n, _ in c_tipo} - comunes)
-            recupera = (f"{len(comunes)} de {len(c_tipo)}"
-                        + (f"; falta {', '.join(f'`{n}`' for n in faltan[:3])}" if faltan else ""))
+            recupera = (f"{len(comunes)} de {len(c_tipo)} en el prefijo de la mitad;"
+                        f" {presentes} de {len(c_tipo)} cargados en ejecucion"
+                        + (f"; fuera del prefijo {', '.join(f'`{n}`' for n in faltan[:3])}"
+                           if faltan else ""))
         else:
             recupera = "NO_MEDIDO: sin masa de importacion en el nucleo"
         lineas.append(f"| recuperacion por el grafo ejecutado | {recupera} |")
@@ -1547,7 +1557,7 @@ def _informe(destino: pathlib.Path) -> int:
     if rc:
         print(texto, file=sys.stderr)
         return rc
-    destino.write_text(texto + "\n", encoding="utf-8")
+    destino.write_text(texto, encoding="utf-8")
     print(texto)
     return 0
 
@@ -2020,7 +2030,16 @@ def self_test() -> int:
         ok.append(("informe-t", "| `t` | 10,0 % |" in texto))
         ok.append(("informe-sigma", "| `sigma` | 20,0 % |" in texto))
         ok.append(("informe-lista", "`d0` (3) · `d1` (3)" in texto))
-        ok.append(("informe-falta", "1 de 2; falta `d1`" in texto))
+        ok.append(("informe-falta", "1 de 2 en el prefijo de la mitad; 1 de 2 cargados"
+                   " en ejecucion; fuera del prefijo `d1`" in texto))
+        # Un modulo de la lista que SI se carga pero queda fuera del prefijo: es el caso
+        # que separa "no existe en ejecucion" de "existe y el orden cambio".
+        esp_b = dict(esp_a, espina={"type": {"d0": 3, "d1": 3, "d2": 3, "d3": 3},
+                                    "import": {"d1": 9, "d0": 1}, "deferred": {}})
+        _, texto_b = _informe_texto([("f", capa([fase_a])), ("o", capa([])),
+                                    ("e", capa([esp_b]))])
+        ok.append(("informe-cargado-fuera",
+                   "1 de 2 en el prefijo de la mitad; 2 de 2 cargados en ejecucion" in texto_b))
         ok.append(("informe-veredicto", "`H-P6-12` — H-P6-12" in texto))
         ok.append(("informe-gramatica", _informe_texto(
             [("f", capa([fase_a])), ("o", capa([], "3.9.6")), ("e", capa([esp_a]))])[0] == 4))
