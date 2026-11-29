@@ -483,6 +483,35 @@ the checker*. The product consequence is negative and worth publishing: a filter
 `TYPE_CHECKING` cycles by discarding reserved targets would have removed 3 of 50 modules in the worst
 subject. Cycles through type edges are broken by class, not by codomain.
 
+### The shape of that codomain: `t` is a shadow, not a property
+
+A refuted hypothesis that names its own replacement is a measurement, not a dead end. If `rho_reserva`
+is small because most type edges land on modules the tree does execute, the question that survives is
+not *how many* destinations there are but *how the mass is distributed over them* — one sort over
+counters the run already holds. **`H-P6-7`**, declared before firing: three destinations carry ≥ 50 %
+of `poetry`'s type edges, falsifier under 25 %.
+
+| sujeto | destino que más recibe | ocurrencias | de `E_type` | top-3 |
+|---|---|---|---|---|
+| `rich` | `rich.console` | 25 | 64,1 % | 74,4 % |
+| `textual` | `textual.app` | 27 | 18,0 % | 40,7 % |
+| `httpx` | `httpx._models` | 2 | 28,6 % | 71,4 % |
+| `fastapi` | `fastapi.routing` | 1 | 100,0 % | 100,0 % |
+| `pydantic` | `pydantic.fields` | 15 | 18,8 % | 36,2 % |
+| `poetry` | `tests.types` | 143 | 35,5 % | 55,6 % |
+
+**`H-P6-7` is CONFIRMADA**: 55,6 % over 403 edges and 50 destinations. The row that matters is not the
+number but the name — the module `poetry` sends 143 type edges to is `tests/types.py`, a test fixture.
+The 26,9 % in the partition table is to that extent a statement about poetry's *test* surface, and
+dropping only those edges takes the column to 17,3 % (260 / 1 501): an arithmetic on two published
+addends, not a re-measurement. The universe includes `tests/` by declaration, and narrowing it is a
+different subject, not a better reading of this one. `httpx` and `fastapi` rest on 7 and 1 type edges —
+their shares are arithmetic, not findings, and they are in the table so the reader can see that.
+
+So the honest form of the column is a pair: the share *and* where it lands. `t` = 26,9 % pointing at
+`tests.types` and `t` = 26,9 % pointing at a protocol package are not the same fact about a tree, and
+the coupon alone cannot tell them apart. That is what the ranking buys.
+
 Declared limits, each with its reader. Resolution coverage is read as the ratio it is — `1 −
 sin_resolver / aristas` — and not printed, because a ratio copied next to its own two addends is the
 figure that goes stale first: it exiled `poetry` at 0,798 on a page whose table already carried the

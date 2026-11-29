@@ -1,6 +1,6 @@
 {
-  "medido_en": "2026-11-29T01:38:38+00:00",
-  "comando": "python3.14 tools/fase_py.py --cache /Users/marlene/.cache/fase-py/clones --captura medicion_fase.json",
+  "medido_en": "2026-11-29T01:42:15+00:00",
+  "comando": "python3.14 tools/fase_py.py --cache /Users/marlene/.cache/fase-py/clones --por-destino --captura medicion_fase.json",
   "gramatica": "3.14.8",
   "filas": [
     {
@@ -18,6 +18,22 @@
       "t_destinos": 13,
       "t_only": 0,
       "rho_reserva": 0.0,
+      "t_top1": 0.641,
+      "t_top3": 0.7436,
+      "t_ranking": [
+        [
+          "rich.console",
+          25
+        ],
+        [
+          "rich.table",
+          2
+        ],
+        [
+          "rich.text",
+          2
+        ]
+      ],
       "ciclos_todas": 2,
       "modulos_todas": 54,
       "ciclos_import": 1,
@@ -45,6 +61,22 @@
       "t_destinos": 65,
       "t_only": 17,
       "rho_reserva": 0.1133,
+      "t_top1": 0.18,
+      "t_top3": 0.4067,
+      "t_ranking": [
+        [
+          "textual.app",
+          27
+        ],
+        [
+          "textual.widget",
+          20
+        ],
+        [
+          "textual.dom",
+          14
+        ]
+      ],
       "ciclos_todas": 1,
       "modulos_todas": 141,
       "ciclos_import": 1,
@@ -72,6 +104,22 @@
       "t_destinos": 5,
       "t_only": 0,
       "rho_reserva": 0.0,
+      "t_top1": 0.2857,
+      "t_top3": 0.7143,
+      "t_ranking": [
+        [
+          "httpx._models",
+          2
+        ],
+        [
+          "httpx._urls",
+          2
+        ],
+        [
+          "httpx",
+          1
+        ]
+      ],
       "ciclos_todas": 2,
       "modulos_todas": 17,
       "ciclos_import": 0,
@@ -99,6 +147,14 @@
       "t_destinos": 1,
       "t_only": 0,
       "rho_reserva": 0.0,
+      "t_top1": 1.0,
+      "t_top3": 1.0,
+      "t_ranking": [
+        [
+          "fastapi.routing",
+          1
+        ]
+      ],
       "ciclos_todas": 2,
       "modulos_todas": 14,
       "ciclos_import": 1,
@@ -126,6 +182,22 @@
       "t_destinos": 30,
       "t_only": 2,
       "rho_reserva": 0.025,
+      "t_top1": 0.1875,
+      "t_top3": 0.3625,
+      "t_ranking": [
+        [
+          "pydantic.fields",
+          15
+        ],
+        [
+          "pydantic.main",
+          9
+        ],
+        [
+          "pydantic",
+          5
+        ]
+      ],
       "ciclos_todas": 2,
       "modulos_todas": 41,
       "ciclos_import": 0,
@@ -153,6 +225,22 @@
       "t_destinos": 50,
       "t_only": 3,
       "rho_reserva": 0.3598,
+      "t_top1": 0.3548,
+      "t_top3": 0.5558,
+      "t_ranking": [
+        [
+          "tests.types",
+          143
+        ],
+        [
+          "poetry.poetry",
+          43
+        ],
+        [
+          "poetry.utils.env",
+          38
+        ]
+      ],
       "ciclos_todas": 4,
       "modulos_todas": 67,
       "ciclos_import": 0,
