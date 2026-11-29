@@ -713,7 +713,8 @@ def _h_p6_8(filas) -> str:
     else:
         c2 = f"C2 CONFIRMADA: t_prod={prod:.4f} < 0,20"
     n_ok = sum(x.startswith(("C1 CONFIRMADA", "C2 CONFIRMADA")) for x in (c1, c2))
-    sigma = poe.get("origen_test", 0) / poe["aristas"] if poe["aristas"] else 0.0
+    n_aristas = poe.get("aristas") or 0
+    sigma = poe.get("origen_test", 0) / n_aristas if n_aristas else 0.0
     if n_ok == 2:
         cabeza = "H-P6-8 CONFIRMADA"
         cola = (
@@ -733,7 +734,7 @@ def _h_p6_8(filas) -> str:
             " como par (cuota, origen), no como escalar."
         )
     return (
-        f"{cabeza} sobre {poe['aristas']} aristas de `poetry`, sigma={sigma:.4f} de origen"
+        f"{cabeza} sobre {n_aristas} aristas de `poetry`, sigma={sigma:.4f} de origen"
         f" prueba y {poe['type']} aristas de tipo. {c1}. {c2}.{cola}"
     )
 
@@ -1092,19 +1093,15 @@ def main() -> int:
           f" · ilegibles={ilegibles} -->")
     print(tabla(filas))
     print()
-    if args.por_destino:
-        print(tabla_destino(filas))
-        print()
-        print(_h_p6_6(filas))
-        print()
-        print(tabla_top(filas))
-        print()
-        print(_h_p6_7(filas))
-        return 0
+    # Las secciones se componen: una sola corrida publica todas las tablas y la captura
+    # registra el comando exacto. Dos corridas para la misma pagina son dos sujetos.
+    secciones = []
     if args.t_por_origen:
-        print(tabla_origen(filas))
-        print()
-        print(_h_p6_8(filas))
+        secciones += [tabla_origen(filas), _h_p6_8(filas)]
+    if args.por_destino:
+        secciones += [tabla_destino(filas), _h_p6_6(filas), tabla_top(filas), _h_p6_7(filas)]
+    if secciones:
+        print("\n\n".join(secciones))
         return 0
     print(_h_p6_5(filas))
     return 0
