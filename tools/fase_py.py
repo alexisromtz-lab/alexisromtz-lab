@@ -57,6 +57,19 @@ y tipo_prod + tipo_test == type. Como `t` = type/aristas, `t` es la media ponder
 numeros: no distingue un nucleo tipado de un arbol de pruebas tipado, y `t_prod` es la
 parte que si habla de lo que se envia.
 
+Proxies gratuitos del peso (`sigma`, H-P6-9). `sigma` es una cuota de ARISTAS y un recuento
+del sistema de ficheros es una cuota de NODOS: la pregunta practica es si la segunda predice
+la primera, porque entonces un auditor ligero acota `sigma` sin parser. Se miden dos:
+`r_fich` = fich_test/ficheros y `r_lineas` = lineas_test/lineas —contar lineas no cuesta una
+lectura, el fichero se lee igual para el AST—. Las dos particiones son exactas sobre el
+universo indexado (fich_prod + fich_test == ficheros y lineas_prod + lineas_test == lineas)
+y se verifican, no se asumen.
+
+Cota que (t, sigma) deja sobre `t_prod` sin medir el dominio: es algebra, no medicion. De
+`t_prod = (t - sigma*t_test)/(1 - sigma)` con `t_test` en [0, 1] sale
+[ max(0, (t - sigma)/(1 - sigma)), min(1, t/(1 - sigma)) ], y el ancho de ese intervalo es
+lo unico que la pareja aporta sobre el nucleo. Con `sigma = 0` colapsa en `t` (exacto).
+
 Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
 `TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
 ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
@@ -400,16 +413,24 @@ def _medir(raiz: pathlib.Path) -> dict:
     # para que `t_prod` sea comparable a `t` — mismo denominador que la columna `type`.
     origen = {"prod": 0, "test": 0}
     tipo = {"prod": 0, "test": 0}
+    # Proxies del peso (H-P6-9): cuotas de NODOS. Se cuentan sobre el universo INDEXADO
+    # —tambien el fichero ilegible—, asi que suman exactamente `ficheros`: la resta
+    # contra una cuota de aristas compara dos universos con la misma raiz declarada.
+    fich = {"prod": 0, "test": 0}
+    lineas = {"prod": 0, "test": 0}
     for nombre in sorted(modulos):
         ruta = modulos[nombre]
+        clase_dominio = "test" if _es_test(ruta, raiz) else "prod"
+        datos = ruta.read_bytes()
+        fich[clase_dominio] += 1
+        lineas[clase_dominio] += datos.count(b"\n")
         try:
-            arbol = ast.parse(ruta.read_bytes(), filename=str(ruta))
+            arbol = ast.parse(datos, filename=str(ruta))
         except SyntaxError as exc:
             fallos.append(f"{nombre}: {exc.msg}")
             continue
         lector = Lector(nombre, ruta.name == "__init__.py", modulos, topes, bases)
         lector.visit(arbol)
-        clase_dominio = "test" if _es_test(ruta, raiz) else "prod"
         origen[clase_dominio] += sum(lector.cuenta.values())
         tipo[clase_dominio] += lector.cuenta["type"]
         for c in CLASES:
@@ -461,6 +482,15 @@ def _medir(raiz: pathlib.Path) -> dict:
         "tipo_test": tipo["test"],
         "t_prod": round(tipo["prod"] / origen["prod"], 4) if origen["prod"] else None,
         "t_test": round(tipo["test"] / origen["test"], 4) if origen["test"] else None,
+        "fich_prod": fich["prod"],
+        "fich_test": fich["test"],
+        "lineas_prod": lineas["prod"],
+        "lineas_test": lineas["test"],
+        "r_fich": round(fich["test"] / len(modulos), 4) if modulos else None,
+        "r_lineas": (
+            round(lineas["test"] / (lineas["prod"] + lineas["test"]), 4)
+            if lineas["prod"] + lineas["test"] else None
+        ),
         "t_destinos": len(destinos["type"]),
         "t_only": len(reservados),
         "rho_reserva": (
@@ -739,6 +769,163 @@ def _h_p6_8(filas) -> str:
     )
 
 
+def _pp(x):
+    """Diferencia entre dos cuotas: puntos porcentuales. No es un porcentaje."""
+    return "—" if x is None else f"{x * 100:.1f} pp"
+
+
+def _desvios(filas):
+    """(sujeto, sigma, |sigma - r_lineas|, |sigma - r_fich|) por fila medible."""
+    salida = []
+    for f in filas:
+        aristas = f.get("aristas") or 0
+        sigma = f["origen_test"] / aristas if aristas else None
+        rl, rf = f.get("r_lineas"), f.get("r_fich")
+        if sigma is None or rl is None or rf is None:
+            continue
+        salida.append((f["sujeto"], sigma, abs(sigma - rl), abs(sigma - rf)))
+    return salida
+
+
+def tabla_proxy(filas) -> str:
+    """El peso `sigma`, predicho por un recuento de ficheros o de lineas (H-P6-9).
+
+    `d_lineas` y `d_fich` son |sigma - r| en puntos porcentuales: se restan dos cuotas
+    sobre universos distintos (aristas y nodos), y la diferencia no es un porcentaje.
+    """
+    cab = "| sujeto | sigma | r_lineas | r_fich | d_lineas | d_fich |"
+    sep = "|---" * 6 + "|"
+    salida = [cab, sep]
+    for f in filas:
+        aristas = f.get("aristas") or 0
+        sigma = f["origen_test"] / aristas if aristas else None
+        rl, rf = f.get("r_lineas"), f.get("r_fich")
+        d_l = abs(sigma - rl) if sigma is not None and rl is not None else None
+        d_f = abs(sigma - rf) if sigma is not None and rf is not None else None
+        salida.append(
+            f"| `{f['sujeto']}` | {_pct(sigma)} | {_pct(rl)} | {_pct(rf)}"
+            f" | {_pp(d_l)} | {_pp(d_f)} |"
+        )
+    return "\n".join(salida)
+
+
+def _h_p6_9(filas) -> str:
+    """Veredicto de H-P6-9: un recuento del arbol predice `sigma` sin parser.
+
+    Pre-registro, escrito ANTES de correr la cohorte sobre los clones ya cacheados:
+
+    C1 (proxy):  |sigma - r_lineas| <= 0,10 en todos los sujetos medibles. Falsador:
+                 > 0,20. Banda muerta (0,10; 0,20].
+    C2 (orden):  max|sigma - r_lineas| <= max|sigma - r_fich| - 0,02 — contar lineas
+                 predice mejor que contar ficheros. Falsador: max_lin >= max_fich.
+                 Banda muerta [max_fich - 0,02; max_fich).
+
+    Un sujeto con ficheros ilegibles o con cobertura < 0,9 no entra: su cuota de nodos y
+    su cuota de aristas se medirian sobre universos distintos y la resta no compararia
+    nada. El maximo exige al menos dos sujetos: sobre uno solo no es una ley, es una fila.
+    """
+    flojas = [
+        f["sujeto"]
+        for f in filas
+        if f.get("fallos_parse") or (f.get("cobertura") or 0) < 0.9
+    ]
+    if flojas:
+        return (
+            f"H-P6-9 NO_MEDIDO EN COBERTURA ({', '.join(flojas)}): la cuota de nodos y la de"
+            " aristas no se medirian sobre el mismo universo. No se emite veredicto."
+        )
+    desvios = _desvios(filas)
+    if len(desvios) < 2:
+        return (
+            "H-P6-9 NO_MEDIDO: hacen falta al menos dos sujetos con sigma, r_lineas y r_fich"
+            " para que un maximo signifique algo."
+        )
+    s_lin = sorted(desvios, key=lambda d: (-d[2], d[0]))[0]
+    s_fich = sorted(desvios, key=lambda d: (-d[3], d[0]))[0]
+    dl, df = s_lin[2], s_fich[3]
+    if dl > 0.20:
+        c1 = f"C1 REFUTADA (falsador): max|sigma-r_lineas|={dl:.4f} en `{s_lin[0]}` > 0,20"
+    elif dl > 0.10:
+        c1 = (
+            f"C1 REFUTADA POR COTA: max|sigma-r_lineas|={dl:.4f} en `{s_lin[0]}`, en"
+            " (0,10; 0,20]"
+        )
+    else:
+        c1 = (
+            f"C1 CONFIRMADA: max|sigma-r_lineas|={dl:.4f} en `{s_lin[0]}` <= 0,10 — contar"
+            " lineas sin parser acota el peso de la mezcla."
+        )
+    if dl >= df:
+        c2 = f"C2 REFUTADA (falsador): lineas={dl:.4f} no mejora a ficheros={df:.4f}"
+    elif dl > df - 0.02:
+        c2 = (
+            f"C2 REFUTADA POR COTA: lineas={dl:.4f} contra ficheros={df:.4f}, mejora de"
+            f" {df - dl:.4f} < 0,02"
+        )
+    else:
+        c2 = (
+            f"C2 CONFIRMADA: lineas={dl:.4f} contra ficheros={df:.4f} en `{s_fich[0]}`,"
+            f" una mejora de {df - dl:.4f}."
+        )
+    n_ok = sum(x.startswith(("C1 CONFIRMADA", "C2 CONFIRMADA")) for x in (c1, c2))
+    if n_ok == 2:
+        cabeza = "H-P6-9 CONFIRMADA"
+        cola = (
+            " `sigma` es una propiedad que un recuento de texto acota: el auditor ligero"
+            " puede publicar el peso de la mezcla sin abrir un AST."
+        )
+    elif n_ok == 0:
+        cabeza = "H-P6-9 REFUTADA"
+        cola = (
+            " `sigma` vive en el grafo de dependencias y no en el sistema de ficheros: el"
+            " proxy barato no sustituye a la particion."
+        )
+    else:
+        cabeza = "H-P6-9 PARCIAL"
+        cola = (
+            " Las clausulas no caen juntas: se publica cada una con su banda y `sigma` se"
+            " lee como medida del grafo, no del arbol."
+        )
+    return f"{cabeza} sobre {len(desvios)} sujetos. {c1}. {c2}.{cola}"
+
+
+def cota_rescate(filas, tolerancia: float = 0.05):
+    """La cota sobre `t_prod` que deja (t, sigma) sin medir el dominio. Algebra, no medicion.
+
+    De `t = (1-sigma)t_prod + sigma t_test` con `t_test` en [0, 1]:
+        t_prod = (t - sigma*t_test)/(1 - sigma)  recorre
+        [ max(0, (t - sigma)/(1 - sigma)), min(1, t/(1 - sigma)) ]
+    El ancho de ese intervalo es lo unico que la pareja aporta sobre el nucleo. Se devuelve
+    por sujeto junto al `t_prod` medido —que debe caer dentro— y un resumen: el ancho no se
+    lee como precision de `t_prod`, se lee como lo que (t, sigma) alcanza a decir de el.
+    """
+    cotas = []
+    for f in filas:
+        aristas = f.get("aristas") or 0
+        if not aristas or f.get("type") is None:
+            continue
+        sigma = f["origen_test"] / aristas
+        t = f["type"] / aristas
+        if sigma >= 1.0:
+            continue  # sin nucleo no hay cota: la identidad se degenera en t = t_test
+        lo = max(0.0, (t - sigma) / (1.0 - sigma))
+        hi = min(1.0, t / (1.0 - sigma))
+        prod, prog = f.get("tipo_prod"), f.get("origen_prod") or 0
+        medido = prod / prog if prod is not None and prog else None
+        cotas.append((f["sujeto"], lo, hi, hi - lo, medido))
+    if not cotas:
+        return [], "cota NO_MEDIDA: ninguna fila tiene aristas ni sigma < 1."
+    ancha = sorted(cotas, key=lambda c: (-c[3], c[0]))[0]
+    angosta = sorted(cotas, key=lambda c: (c[3], c[0]))[0]
+    dentro = sum(c[3] <= tolerancia for c in cotas)
+    resumen = (
+        f"la pareja (t, sigma) acota `t_prod` en {len(cotas)} sujetos con un ancho de"
+        f" {angosta[3]:.4f} (`{angosta[0]}`) a {ancha[3]:.4f} (`{ancha[0]}`); con tolerancia"
+        f" {tolerancia:.2f} determina el nucleo en {dentro} de {len(cotas)}"
+    )
+    return cotas, resumen
+
+
 def _sha(destino: pathlib.Path):
     r = subprocess.run(
         ["git", "-C", str(destino), "rev-parse", "--short", "HEAD"],
@@ -922,6 +1109,64 @@ def self_test() -> int:
         ok.append(("dominio-cuenta", (md["origen_prod"], md["origen_test"]) == (2, 4)))
         ok.append(("dominio-cuota", md["t_prod"] == 0.5 and md["t_test"] == 0.75))
 
+        # H-P6-9: `sigma` es cuota de ARISTAS y el proxy una cuota de NODOS. Las dos
+        # particiones suman exactamente el universo indexado; la hipotesis se juega en la
+        # resta, y por eso lo que se comprueba aqui son los dos denominadores.
+        prox = raiz / "prox"
+        (prox / "tests").mkdir(parents=True)
+        (prox / "nucleo.py").write_text("Valor = 1\nTipo = int\n")
+        (prox / "usa.py").write_text(
+            "from .nucleo import Valor\n"
+            "if TYPE_CHECKING:\n"
+            "    from .nucleo import Tipo\n"
+        )
+        (prox / "tests" / "test_usa.py").write_text(
+            "from nucleo import Valor\n"
+            "if TYPE_CHECKING:\n"
+            "    from nucleo import Tipo\n"
+        )
+        mp = _medir(prox)
+        ok.append(("proxy-cerrado", mp["fich_prod"] + mp["fich_test"] == mp["ficheros"]))
+        ok.append(("proxy-cuenta", (mp["fich_prod"], mp["fich_test"], mp["lineas_prod"],
+                                    mp["lineas_test"]) == (2, 1, 5, 3)))
+        ok.append(("proxy-cuota", (mp["r_fich"], mp["r_lineas"]) == (0.3333, 0.375)))
+
+        def fp(sujeto, sigma, rl, rf, **extra):
+            base = {"sujeto": sujeto, "cobertura": 1.0, "fallos_parse": [], "aristas": 100,
+                    "origen_test": int(round(sigma * 100)), "r_lineas": rl, "r_fich": rf}
+            base.update(extra)
+            return base
+
+        cerca = [fp("a", 0.50, 0.45, 0.30), fp("b", 0.60, 0.55, 0.60)]
+        ok.append(("hp69-confirma", _h_p6_9(cerca).startswith("H-P6-9 CONFIRMADA")))
+        ok.append(("hp69-c1-banda", "C1 REFUTADA POR COTA" in _h_p6_9([fp("a", 0.50, 0.35, 0.30),
+                                                                       fp("b", 0.60, 0.55, 0.60)])))
+        ok.append(("hp69-c1-falsador", "C1 REFUTADA (falsador)" in _h_p6_9([fp("a", 0.50, 0.10, 0.40),
+                                                                           fp("b", 0.60, 0.55, 0.60)])))
+        ok.append(("hp69-c2-banda", "C2 REFUTADA POR COTA" in _h_p6_9([fp("a", 0.50, 0.35, 0.34),
+                                                                      fp("b", 0.60, 0.55, 0.60)])))
+        ok.append(("hp69-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_9([fp("a", 0.50, 0.90, 0.50),
+                                                                           fp("b", 0.60, 0.55, 0.60)])))
+        ok.append(("hp69-cobertura", _h_p6_9([fp("a", 0.50, 0.45, 0.30),
+                                              fp("b", 0.60, 0.55, 0.60, fallos_parse=["x"])]).startswith(
+            "H-P6-9 NO_MEDIDO EN COBERTURA")))
+        ok.append(("hp69-un-solo-sujeto", _h_p6_9([fp("a", 0.50, 0.45, 0.30)]).startswith(
+            "H-P6-9 NO_MEDIDO:")))
+        ok.append(("hp69-tabla-columnas",
+                   {len(t.split("|")) for t in tabla_proxy(cerca).splitlines()} == {8}))
+
+        # La cota de (t, sigma) es algebra: el medido tiene que caer dentro, y con sigma = 0
+        # colapsa en t sin dejar ancho.
+        cotas, resumen = cota_rescate([
+            {"sujeto": "x", "aristas": 100, "type": 5, "origen_test": 40,
+             "tipo_prod": 1, "origen_prod": 60},
+            {"sujeto": "y", "aristas": 10, "type": 2, "origen_test": 0,
+             "tipo_prod": 2, "origen_prod": 10},
+        ])
+        ok.append(("cota-contiene", all(c[1] - 1e-12 <= c[4] <= c[2] + 1e-12 for c in cotas)))
+        ok.append(("cota-sigma-cero", (cotas[1][1], cotas[1][2], cotas[1][3]) == (0.2, 0.2, 0.0)))
+        ok.append(("cota-resumen", "1 de 2" in resumen and "`x`" in resumen))
+
         # Direccion peligrosa: un prefijo ausente es OTRA distribucion (externo); una
         # hoja ausente bajo un prefijo vivo es un fallo del indice y se publica. La
         # segunda se pregunta al DISCO: un fichero podado existe, y absolverlo seria
@@ -1012,7 +1257,7 @@ def self_test() -> int:
     if fallos:
         print("BANCO FALLA: " + ", ".join(fallos))
         return 1
-    print(f"BANCO OK: {len(ok)} comprobaciones · particion ternaria y guardas (RC 0)")
+    print(f"BANCO OK: {len(ok)} comprobaciones · particion ternaria, guardas y proxies (RC 0)")
     return 0
 
 
@@ -1030,6 +1275,8 @@ def main() -> int:
                     help="publica el codominio de E_type (H-P6-6) en vez de la tabla")
     ap.add_argument("--t-por-origen", action="store_true",
                     help="parte el dominio en productivo y prueba (H-P6-8)")
+    ap.add_argument("--proxy-sigma", action="store_true",
+                    help="predice el peso sigma por recuento y acota t_prod (H-P6-9)")
     args = ap.parse_args()
 
     if args.self_test:
@@ -1100,6 +1347,8 @@ def main() -> int:
         secciones += [tabla_origen(filas), _h_p6_8(filas)]
     if args.por_destino:
         secciones += [tabla_destino(filas), _h_p6_6(filas), tabla_top(filas), _h_p6_7(filas)]
+    if args.proxy_sigma:
+        secciones += [tabla_proxy(filas), _h_p6_9(filas), cota_rescate(filas)[1]]
     if secciones:
         print("\n\n".join(secciones))
         return 0
