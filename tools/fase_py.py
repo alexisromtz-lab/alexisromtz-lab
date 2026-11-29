@@ -84,6 +84,15 @@ esa masa. Dos clausulas selladas antes de medir: que ese numero quepa en el 20 %
 (presupuesto de remediacion) y que cubrir la mitad del acoplamiento TOTAL no pida menos
 modulos que cubrir la mitad del de TIPO (especificidad: el tipo es una espina, no una niebla).
 
+Informe y recuperacion (H-P6-12). La espina se vende como lista de ficheros a blindar, y la
+pregunta que decide quien puede producirla es si esa lista se recupera del grafo que CPython
+EJECUTA —fase `import`, con `TYPE_CHECKING` plegado a False—, que se obtiene sin resolver
+anotaciones. Dos clausulas selladas antes de leer el dato: que el grafo ejecutado nombre al
+menos tres cuartos de la lista de tipo (falsador: menos de la mitad) y que su destino mas
+cargado pertenezca a esa lista (falsador: queda fuera). El informe por sujeto se emite desde
+las tres capturas y nunca desde el arbol: se regenera y se compara byte a byte, que es como
+una cifra publicada deja de derivar.
+
 Guardas: el test de un `if` se evalua con un plegado de constantes minimo bajo
 `TYPE_CHECKING == False`. `if not TYPE_CHECKING:` es runtime (su cuerpo SI se
 ejecuta), y contarlo como tipo seria el falso verde de la direccion peligrosa.
@@ -553,8 +562,12 @@ def fila(etiqueta: str, m: dict, sha: str, nota: str = "") -> dict:
     return {"sujeto": etiqueta, "commit": sha, "nota": nota, **m}
 
 
-def _pct(x):
-    return "—" if x is None else f"{x * 100:.1f} %"
+def _pct(x, coma: bool = False):
+    """Porcentaje para tabla. `coma` para el medio en espanol: una cifra no cambia de valor
+    al cambiar de documento, pero si de forma, y dos formateadores serian dos verdades."""
+    if x is None:
+        return "—"
+    return f"{x * 100:.1f} %".replace(".", ",") if coma else f"{x * 100:.1f} %"
 
 
 def tabla(filas) -> str:
@@ -1186,23 +1199,42 @@ def _masa_espina(f, clase=None) -> dict:
     return acumulado
 
 
+def _conjunto_cubre(masa, fraccion: float = 0.5):
+    """Prefijo minimo por peso que cubre `fraccion` de la masa, con el nombre del modulo.
+
+    Cobertura en UNA dimension: para cubrir `fraccion` con `k` modulos hay que tomar los `k`
+    mas pesados, asi que el prefijo es exacto y no una heuristica. Se compara contra la masa
+    total y no contra un porcentaje redondeado: la mitad de un entero es exacta y una celda
+    de la tabla no debe decidir un empate.
+
+    Orden `(-peso, nombre)`: a igual peso manda el nombre, para que el CONJUNTO sea funcion
+    del diccionario y no del orden en que el parser lo lleno. El empate en la frontera se
+    rompe lexicograficamente —una convencion declarada, no una medicion—; `_cubre`, que solo
+    publica el tamano, no depende de ella.
+    """
+    total = sum(masa.values())
+    if not total:
+        return None
+    meta, acumulado, fuera = fraccion * total, 0, []
+    for nombre, n in sorted(masa.items(), key=lambda kv: (-kv[1], kv[0])):
+        fuera.append((nombre, n))
+        acumulado += n
+        if acumulado >= meta - 1e-12:
+            return fuera
+    return fuera
+
+
 def _cubre(conteos, fraccion: float = 0.5):
     """Modulos minimos que cubren `fraccion` de la masa; `None` si no hay masa.
 
-    Voraz por peso descendente, que en un problema de cobertura de UNA dimension es
-    exacto: para cubrir `fraccion` con `k` modulos hay que tomar los `k` mas pesados.
-    Se compara contra la masa total y no contra un porcentaje redondeado: la mitad de un
-    entero es exacta y una celda de la tabla no debe decidir un empate.
+    Cardinal del conjunto de `_conjunto_cubre`, y no una segunda version de la regla: dos
+    implementaciones de la mitad podrian divergir en el desempate y publicar dos tamanos
+    para el mismo reparto. Acepta la lista de pesos que usan las tablas ya publicadas.
     """
-    total = sum(conteos)
-    if not total:
-        return None
-    meta, acumulado = fraccion * total, 0
-    for k, n in enumerate(sorted(conteos, reverse=True), 1):
-        acumulado += n
-        if acumulado >= meta - 1e-12:
-            return k
-    return len(conteos)
+    if not isinstance(conteos, dict):
+        conteos = {str(i): n for i, n in enumerate(conteos)}
+    conjunto = _conjunto_cubre(conteos, fraccion)
+    return None if conjunto is None else len(conjunto)
 
 
 def tabla_espina(filas) -> str:
@@ -1302,6 +1334,232 @@ def _h_p6_11(filas) -> str:
                   " concentrada que el grafo no autoriza a vender remediacion dirigida.")
     return (f"{cabeza} sobre {len(medidos)} nucleos con espina medible. "
             + ". ".join(clausulas) + f".{cuerpo}{cola}")
+
+
+def _h_p6_12(filas) -> str:
+    """Veredicto de H-P6-12: si la lista de ficheros sobrevive al grafo que ejecuta.
+
+    H-P6-11 publica la espina como lista de modulos a blindar. La pregunta que decide si un
+    auditor ligero puede producir esa lista es si se RECUPERA del grafo que CPython ejecuta
+    —fase `import`, con `TYPE_CHECKING` plegado a False—, que se obtiene sin resolver
+    anotaciones. Dos clausulas, selladas antes de leer el dato, por sujeto:
+
+    C1 (recuperacion): `4*|C_type & C_run| >= 3*|C_type|`, es decir tres cuartos de la lista
+        de tipo ya los nombra el grafo ejecutado. Falsador `2*|&| < |C_type|`: menos de la
+        mitad, y entonces la espina de tipos es informacion que el runtime no contiene y un
+        escaner sintactico no puede vender la misma lista. Banda muerta `[1/2, 3/4)`.
+    C2 (la cabeza): el destino de mayor peso del grafo ejecutado PERTENECE al conjunto de
+        tipo. No es una fraccion sino una pertenencia: si el modulo que CPython carga mas
+        queda fuera de la espina de tipos, los dos grafos no comparten centro de gravedad y
+        ninguna recuperacion barata es posible. Falsador: queda fuera.
+
+    Las dos comparaciones son de enteros (`4*|&|` contra `3*|C_type|`): ningun umbral en coma
+    flotante decide el veredicto de una lista de ficheros. Un sujeto sin masa de tipo o sin
+    masa de importacion en su nucleo no entra y se nombra.
+    """
+    medidos, excluidos = [], []
+    for f in filas:
+        if f.get("fallos_parse") or (f.get("cobertura") or 0) < 0.9:
+            excluidos.append(f["sujeto"] + " (cobertura)")
+            continue
+        tipo, ejecutado = _masa_espina(f, "type"), _masa_espina(f, "import")
+        c_tipo, c_run = _conjunto_cubre(tipo), _conjunto_cubre(ejecutado)
+        if not c_tipo or not c_run:
+            excluidos.append(f["sujeto"] + " (sin espina)")
+            continue
+        nombres = {n for n, _ in c_tipo}
+        comunes = sorted(nombres & {n for n, _ in c_run})
+        cabeza = sorted(ejecutado.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        presentes = sum(1 for n in nombres if n in ejecutado)
+        medidos.append((f["sujeto"], len(comunes), len(nombres), cabeza in nombres,
+                        sorted(nombres - set(comunes)), cabeza, presentes))
+    if len(medidos) < 3:
+        return ("H-P6-12 NO_MEDIDO: la recuperacion sobre menos de tres sujetos es una"
+                " anecdota; hacen falta al menos tres nucleos con espina y runtime medibles.")
+    fallos_c1 = [m for m in medidos if 2 * m[1] < m[2]]
+    banda_c1 = [m for m in medidos if not (2 * m[1] < m[2]) and 4 * m[1] < 3 * m[2]]
+    if fallos_c1:
+        n, comunes, total, _, faltan, _, _ = fallos_c1[0]
+        c1 = (f"C1 REFUTADA (falsador): en `{n}` el grafo ejecutado nombra {comunes} de"
+              f" {total} modulos de la lista de tipo; faltan {', '.join(faltan[:3])}")
+    elif banda_c1:
+        n, comunes, total, _, faltan, _, _ = banda_c1[0]
+        c1 = (f"C1 EN BANDA MUERTA: en `{n}` la recuperacion es {comunes} de {total}, entre"
+              f" la mitad y los tres cuartos; falta {', '.join(faltan[:3])}")
+    else:
+        peor = min(medidos, key=lambda m: (m[1] / m[2], m[0]))
+        c1 = (f"C1 CONFIRMADA: el peor, `{peor[0]}`, recupera {peor[1]} de {peor[2]}"
+              " modulos de la lista de tipo desde el grafo ejecutado")
+    fuera = [m for m in medidos if not m[3]]
+    if fuera:
+        n, comunes, total, _, faltan, cabeza, _ = fuera[0]
+        c2 = (f"C2 REFUTADA (falsador): en {len(fuera)} de {len(medidos)} nucleos el destino"
+              f" mas cargado en ejecucion queda fuera de la espina de tipo; el primero, en"
+              f" `{n}` (`{cabeza}`, {comunes} de {total})")
+    else:
+        c2 = (f"C2 CONFIRMADA: el destino mas cargado en ejecucion esta en la espina de tipo"
+              f" en {len(medidos)} de {len(medidos)} nucleos medidos")
+    clausulas = [c1, c2]
+    estados = [c.split()[1].rstrip(":") for c in clausulas]
+    n_ok = estados.count("CONFIRMADA")
+    cola = f" Fuera de la medicion: {', '.join(excluidos)}." if excluidos else ""
+    if n_ok == len(estados):
+        cabeza_v = "H-P6-12 CONFIRMADA"
+        cuerpo = (" La lista de ficheros se recupera del grafo que ejecuta: un lector sin"
+                  " resolucion de anotaciones puede publicarla y la pasada de tipos afina"
+                  " el orden, no descubre los modulos.")
+    elif not n_ok:
+        cabeza_v = "H-P6-12 REFUTADA"
+        presentes = sum(m[6] for m in medidos)
+        listados = sum(m[2] for m in medidos)
+        cuerpo = (f" Los {listados} modulos de la lista si se cargan en ejecucion"
+                  f" ({presentes} de {listados} presentes en el grafo), pero el prefijo de la"
+                  " mitad no se conserva: la lista es el prefijo de un ranking y el ranking"
+                  " cambia al reproyectar las masas. Quien publique la lista a blindar tiene"
+                  " que resolver anotaciones, y eso separa el instrumento ligero del que"
+                  " vende la remediacion dirigida.")
+    else:
+        cabeza_v = "H-P6-12 PARCIAL"
+        cuerpo = (" El grafo ejecutado acierta la cabeza pero no la cola de la lista: la"
+                  " recuperacion es parcial y se publica como tal, sin prometer la lista"
+                  " completa sin anotaciones.")
+    return (f"{cabeza_v} sobre {len(medidos)} nucleos con espina y runtime medibles. "
+            + ". ".join(clausulas) + f".{cuerpo}{cola}")
+
+
+def _informe_texto(fuentes):
+    """Compone el informe desde las capturas ya cargadas. Devuelve `(rc, texto)`.
+
+    Se separa del I/O para que el banco sintetico pueda falsarlo con tres capturas de papel
+    y sin escribir en disco ni ruido en la salida. Ninguna cifra se recalcula por una via
+    distinta de la que usa la tabla publicada: `_sigma`, `_ancho` y `_masa_espina` son los
+    mismos operadores, y por eso el informe no puede discrepar de la pagina.
+    """
+    if len(fuentes) != 3:
+        return 2, "informe NO_MEDIDO: hacen falta las tres capturas (fase, fuera de muestra, espina)."
+    gramaticas = {d.get("gramatica") for _, d in fuentes}
+    if len(gramaticas) != 1 or None in gramaticas:
+        return 4, ("informe NO_MEDIDO: las capturas no comparten gramatica "
+                   + ", ".join(f"{n}={d.get('gramatica')}" for n, d in fuentes))
+    gramatica = gramaticas.pop()
+    # El orden de `fuentes` es el contrato: fase, fuera de muestra, espina. Las dos primeras
+    # traen la fila de fase del sujeto; la tercera trae `sujeto` TAMBIEN y pisaria la fase
+    # —un dict por sujeto y la ultima escritura gana—, asi que la espina no entra aqui.
+    fase = []
+    for _, d in fuentes[:2]:
+        fase += d.get("filas") or []
+    por_sujeto = {f["sujeto"]: f for f in fase}
+    espina = fuentes[2][1].get("filas") or []
+
+    lineas = [
+        "<!-- informe generado por `tools/fase_py.py --informe`; no se edita a mano: se"
+        " regenera -->",
+        f"# Acoplamiento de tipos por sujeto — {len(espina)} arboles, cuatro coordenadas",
+        "",
+        "Cada sujeto lleva las mismas coordenadas y la lista que las convierte en trabajo: `t`"
+        " (cuota de tipo sobre las aristas), `sigma` (cuota nacida en el arbol de pruebas),"
+        " `t_prod` (cuota dentro del nucleo) y la espina (en cuantos modulos aterriza la masa"
+        " de tipo del nucleo, y en cuales). El ancho del intervalo que `(t, sigma)` deja sobre"
+        " `t_prod` se publica junto a `t_prod` porque decide si la pareja basta o si el nucleo"
+        " hay que medirlo; cuando el ancho supera al propio nucleo, la pareja no lo contiene.",
+        "",
+        "Todo lo que sigue sale de tres capturas versionadas —cero red, cero AST, cero"
+        f" arbol abierto— y de una sola gramatica: {gramatica}.",
+        "",
+    ]
+    for nombre, d in fuentes:
+        lineas.append(f"- `{nombre}` · medido_en `{d.get('medido_en')}` ·"
+                      f" {len(d.get('filas') or [])} filas")
+    lineas.append("")
+    medidos = 0
+    for f in espina:
+        sujeto = f["sujeto"]
+        base = por_sujeto.get(sujeto)
+        lineas.append(f"## `{sujeto}` @ `{f.get('commit')}`")
+        lineas.append("")
+        lineas.append("| coordenada | valor |")
+        lineas.append("|---|---|")
+        if base is None:
+            lineas.append("| `t` | NO_MEDIDO: el sujeto no esta en las capturas de fase |")
+            lineas.append("")
+            continue
+        medidos += 1
+        aristas = base.get("aristas") or 0
+        sigma = _sigma(base)
+        t_prod = f.get("t_prod")
+        ancho = _ancho(base)
+        t_cruda = base["type"] / aristas if aristas and base.get("type") is not None else None
+        lineas.append(f"| `t` | {_pct(t_cruda, coma=True)} |")
+        lineas.append(f"| `sigma` | {_pct(sigma, coma=True)} |")
+        lineas.append(f"| `t_prod` | {_pct(t_prod, coma=True)} |")
+        lineas.append(f"| ancho de `(t, sigma)` | {'—' if ancho is None else f'{ancho:.4f}'.replace('.', ',')} |")
+        lineas.append(f"| nucleo | {f.get('fich_prod') or 0} de {base.get('ficheros') or 0} modulos |")
+        tipo, ejecutado = _masa_espina(f, "type"), _masa_espina(f, "import")
+        c_tipo, c_run = _conjunto_cubre(tipo), _conjunto_cubre(ejecutado)
+        lineas.append(f"| destinos de tipo | {len(tipo)} |")
+        lineas.append(f"| masa de tipo en el nucleo | {sum(tipo.values())} de {aristas} aristas |")
+        lista = " · ".join(f"`{n}` ({w})" for n, w in (c_tipo or [])) or "—"
+        lineas.append(f"| lista de la mitad (tipo) | {lista} |")
+        if c_tipo and c_run:
+            comunes = {n for n, _ in c_tipo} & {n for n, _ in c_run}
+            presentes = sum(1 for n, _ in c_tipo if n in ejecutado)
+            faltan = sorted({n for n, _ in c_tipo} - comunes)
+            recupera = (f"{len(comunes)} de {len(c_tipo)} en el prefijo de la mitad;"
+                        f" {presentes} de {len(c_tipo)} cargados en ejecucion"
+                        + (f"; fuera del prefijo {', '.join(f'`{n}`' for n in faltan[:3])}"
+                           if faltan else ""))
+        else:
+            recupera = "NO_MEDIDO: sin masa de importacion en el nucleo"
+        lineas.append(f"| recuperacion por el grafo ejecutado | {recupera} |")
+        lineas.append("")
+
+    lineas += [
+        "## Veredictos",
+        "",
+        f"`H-P6-11` — {_h_p6_11(espina)}",
+        "",
+        f"`H-P6-12` — {_h_p6_12(espina)}",
+        "",
+        "## Limites declarados",
+        "",
+        "- La lista de la mitad es un prefijo por peso del acoplamiento entrante: nombra los"
+        " modulos cuya firma rompe a mas consumidores, no los que mas importan.",
+        "- El grafo ejecutado es la fase `import` con `TYPE_CHECKING` plegado a False. Un"
+        " lector que trate las ramas de tipo como runtime mide otro universo y su lista no es"
+        " esta.",
+        "- Un sujeto cuya cobertura de resolucion baje de 0,9 o con ficheros ilegibles queda"
+        " fuera de los dos veredictos y se nombra en ellos.",
+        "",
+    ]
+    texto = "\n".join(lineas)
+    return 0, texto
+
+
+def _informe(destino: pathlib.Path) -> int:
+    """El informe por sujeto que un cliente puede sostener en la mano.
+
+    Lee SOLO capturas —`medicion_fase.json`, `medicion_oos.json` y `medicion_espina.json`,
+    resueltas contra el directorio del destino— y no abre un arbol ni toca la red. El
+    entregable es entonces una funcion de lo ya medido: se regenera en milisegundos y se
+    compara byte a byte. Esa es la razon de que exista —una cifra copiada a mano deriva y
+    nadie la vigila; un informe regenerable se refuta con un `cmp`— y por eso no lleva fecha
+    de generacion: `medido_en` de cada captura ya dice cuando se midio el sujeto.
+    """
+    raiz = destino.parent
+    fuentes = []
+    for nombre in ("medicion_fase.json", "medicion_oos.json", "medicion_espina.json"):
+        ruta = raiz / nombre
+        if not ruta.is_file():
+            print(f"informe NO_MEDIDO: no existe {ruta}", file=sys.stderr)
+            return 2
+        fuentes.append((nombre, json.loads(ruta.read_text(encoding="utf-8"))))
+    rc, texto = _informe_texto(fuentes)
+    if rc:
+        print(texto, file=sys.stderr)
+        return rc
+    destino.write_text(texto, encoding="utf-8")
+    print(texto)
+    return 0
 
 
 def _correr_espina(captura: pathlib.Path, cache) -> int:
@@ -1705,6 +1963,88 @@ def self_test() -> int:
         ok.append(("espina-suma-fases",
                    _masa_espina(m_esp) == {"esp.tipos": 3}))
 
+        # H-P6-12: el conjunto que cubre la mitad. Mismo operador que `_cubre` —el cardinal
+        # tiene que salir de aqui y no de una segunda regla— y orden declarado: peso
+        # descendente, nombre ascendente en el empate.
+        ok.append(("conjunto-mitad", [n for n, _ in _conjunto_cubre(
+            {"a": 3, "b": 3, "c": 3, "d": 3})] == ["a", "b"]))
+        ok.append(("conjunto-cardinal-igual",
+                   _cubre({"a": 3, "b": 3, "c": 3, "d": 3}) == len(
+                       _conjunto_cubre({"a": 3, "b": 3, "c": 3, "d": 3}))))
+        ok.append(("conjunto-vacio", _conjunto_cubre({}) is None
+                   and _conjunto_cubre({"a": 0}) is None))
+        ok.append(("conjunto-desempate-nombre",
+                   [n for n, _ in _conjunto_cubre({"e": 1, "d": 1, "b": 1, "a": 1, "c": 1})]
+                   == ["a", "b", "c"]))
+        ok.append(("conjunto-todo", len(_conjunto_cubre({"a": 1, "b": 1, "c": 1})) == 2))
+
+        def fr(nombre, wtype, wrun, v_prod=20):
+            """Fila sintetica con espina de tipo y de ejecucion SEPARADAS por nombre."""
+            return {
+                "sujeto": nombre, "fich_prod": v_prod, "t_prod": 0.05,
+                "cobertura": 1.0, "fallos_parse": [],
+                "espina": {"type": dict(wtype), "import": dict(wrun), "deferred": {}},
+            }
+
+        # Recuperacion plena: la cabeza de ejecucion es la cabeza de tipo.
+        rec = [fr("a", {"a": 10, "b": 2}, {"a": 9, "b": 1}),
+               fr("b", {"a": 8, "b": 4}, {"a": 7, "b": 3}),
+               fr("c", {"a": 6, "b": 6}, {"a": 5, "b": 5})]
+        ok.append(("hp612-confirma", _h_p6_12(rec).startswith("H-P6-12 CONFIRMADA")))
+        # Menos de la mitad de la lista: el grafo ejecutado habla de otros modulos.
+        otro = [fr("a", {"a": 3, "b": 3, "c": 3, "d": 3}, {"z": 50}),
+                fr("b", {"a": 8, "b": 4}, {"a": 7, "b": 3}),
+                fr("c", {"a": 6, "b": 6}, {"a": 5, "b": 5})]
+        ok.append(("hp612-c1-falsador", "C1 REFUTADA (falsador)" in _h_p6_12(otro)))
+        # Dos de cuatro: la mitad justa no refuta (2*2 < 4 es falso) y no llega a 3/4.
+        banda = [fr("a", {"a": 3, "b": 3, "c": 3, "d": 3, "e": 3, "f": 3, "g": 3, "h": 3},
+                    {"a": 5, "b": 5, "z": 1}),
+                 fr("b", {"a": 8, "b": 4}, {"a": 7, "b": 3}),
+                 fr("c", {"a": 6, "b": 6}, {"a": 5, "b": 5})]
+        ok.append(("hp612-banda", "C1 EN BANDA MUERTA" in _h_p6_12(banda)))
+        # La lista entera se recupera pero la cabeza de ejecucion esta fuera de ella: C2
+        # cae sola y el veredicto es PARCIAL, no CONFIRMADA.
+        cola = [fr("a", {"a": 10}, {"z": 30, "a": 25, "b": 25}),
+                fr("b", {"a": 8}, {"a": 8}),
+                fr("c", {"a": 6}, {"a": 6})]
+        ok.append(("hp612-c2-falsador", "C2 REFUTADA (falsador)" in _h_p6_12(cola)
+                   and "H-P6-12 PARCIAL" in _h_p6_12(cola)))
+        ok.append(("hp612-cohorte-corta",
+                   _h_p6_12(rec[:2]).startswith("H-P6-12 NO_MEDIDO:")))
+        ok.append(("hp612-sin-runtime", _h_p6_12(
+            rec + [fr("v", {"a": 1}, {})]).startswith("H-P6-12 CONFIRMADA")))
+
+        # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
+        # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
+        def capa(filas, gram="3.14.8"):
+            return {"medido_en": "2026-11-29T00:00:00+00:00", "gramatica": gram, "filas": filas}
+        fase_a = {"sujeto": "x", "commit": "abc1234", "aristas": 100, "type": 10,
+                  "origen_test": 20, "fich_prod": 20, "ficheros": 30,
+                  "origen_prod": 80, "tipo_prod": 10, "fallos_parse": []}
+        esp_a = {"sujeto": "x", "commit": "abc1234", "t_prod": 0.1, "fich_prod": 20,
+                 "espina": {"type": {"d0": 3, "d1": 3, "d2": 3, "d3": 3},
+                            "import": {"d0": 5}, "deferred": {}},
+                 "cobertura": 1.0, "fallos_parse": []}
+        rc, texto = _informe_texto([("f", capa([fase_a])), ("o", capa([])), ("e", capa([esp_a]))])
+        ok.append(("informe-rc", rc == 0))
+        ok.append(("informe-t", "| `t` | 10,0 % |" in texto))
+        ok.append(("informe-sigma", "| `sigma` | 20,0 % |" in texto))
+        ok.append(("informe-lista", "`d0` (3) · `d1` (3)" in texto))
+        ok.append(("informe-falta", "1 de 2 en el prefijo de la mitad; 1 de 2 cargados"
+                   " en ejecucion; fuera del prefijo `d1`" in texto))
+        # Un modulo de la lista que SI se carga pero queda fuera del prefijo: es el caso
+        # que separa "no existe en ejecucion" de "existe y el orden cambio".
+        esp_b = dict(esp_a, espina={"type": {"d0": 3, "d1": 3, "d2": 3, "d3": 3},
+                                    "import": {"d1": 9, "d0": 1}, "deferred": {}})
+        _, texto_b = _informe_texto([("f", capa([fase_a])), ("o", capa([])),
+                                    ("e", capa([esp_b]))])
+        ok.append(("informe-cargado-fuera",
+                   "1 de 2 en el prefijo de la mitad; 2 de 2 cargados en ejecucion" in texto_b))
+        ok.append(("informe-veredicto", "`H-P6-12` — H-P6-12" in texto))
+        ok.append(("informe-gramatica", _informe_texto(
+            [("f", capa([fase_a])), ("o", capa([], "3.9.6")), ("e", capa([esp_a]))])[0] == 4))
+        ok.append(("informe-falta-una", _informe_texto([("f", capa([]))])[0] == 2))
+
         # Direccion peligrosa: un prefijo ausente es OTRA distribucion (externo); una
         # hoja ausente bajo un prefijo vivo es un fallo del indice y se publica. La
         # segunda se pregunta al DISCO: un fichero podado existe, y absolverlo seria
@@ -1819,10 +2159,15 @@ def main() -> int:
                     help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
     ap.add_argument("--espina", default=None, metavar="CAPTURA",
                     help="concentracion del acoplamiento del nucleo por modulo destino (H-P6-11)")
+    ap.add_argument("--informe", default=None, metavar="RUTA",
+                    help="emite el informe por sujeto leyendo las tres capturas hermanas (H-P6-12)")
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+
+    if args.informe:
+        return _informe(pathlib.Path(args.informe))
 
     if args.h_p6_10:
         return _correr_oos(pathlib.Path(args.h_p6_10), args.cache)

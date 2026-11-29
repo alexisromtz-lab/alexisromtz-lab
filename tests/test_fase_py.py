@@ -750,6 +750,114 @@ class Espina(unittest.TestCase):
         self.assertEqual([x["sujeto"] for x in cohorte],
                          [s["etiqueta"] for s in f.SUJETOS])
 
+class Recuperacion(unittest.TestCase):
+    """`H-P6-12`: la lista de la espina NO se recupera del grafo que ejecuta.
+
+    El corte se selló antes de leer el dato y cae en las dos cláusulas. Lo que se publica no es
+    que los modulos falten —los 26 cargan— sino que el prefijo de la mitad es una estadistica
+    de orden y el orden no sobrevive a un cambio de pesos.
+    """
+
+    def setUp(self):
+        self.filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+
+    def _cuenta(self, m):
+        tipo = f._conjunto_cubre(f._masa_espina(m, "type"))
+        run = f._conjunto_cubre(f._masa_espina(m, "import"))
+        nombres = {n for n, _ in tipo}
+        ejecutado = f._masa_espina(m, "import")
+        return (nombres, {n for n, _ in run},
+                sum(1 for n in nombres if n in ejecutado))
+
+    def test_1_el_veredicto_cae_en_las_dos_clausulas(self):
+        veredicto = f._h_p6_12(self.filas)
+        self.assertTrue(veredicto.startswith("H-P6-12 REFUTADA"), veredicto)
+        self.assertIn("C1 REFUTADA (falsador)", veredicto)
+        self.assertIn("C2 REFUTADA (falsador)", veredicto)
+        # la segunda clausula nombra cuantos nucleos caen, no solo el primero
+        self.assertIn("en 5 de 7 nucleos", veredicto)
+
+    def test_2_tabla_publicada_igual_a_la_medida(self):
+        filas = TablaPublicada._tabla(
+            "| sujeto | lista | prefijo | cargados | cabeza de ejecucion | dentro |")
+        self.assertEqual([c[0] for c in filas], [m["sujeto"] for m in self.filas])
+        for celda, m in zip(filas, self.filas):
+            nombres, run, cargados = self._cuenta(m)
+            ejecutado = f._masa_espina(m, "import")
+            cabeza = sorted(ejecutado.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+            self.assertEqual((int(celda[1]), int(celda[2]), int(celda[3])),
+                             (len(nombres), len(nombres & run), cargados), celda[0])
+            self.assertEqual(celda[4], cabeza, celda[0])
+            self.assertEqual(celda[5], "si" if cabeza in nombres else "no", celda[0])
+
+    def test_3_los_modulos_cargan_y_lo_que_no_sobrevive_es_el_orden(self):
+        """La direccion peligrosa: leer la refutacion como 'los ficheros no existen'."""
+        for m in self.filas:
+            nombres, _, cargados = self._cuenta(m)
+            self.assertEqual(cargados, len(nombres), m["sujeto"])
+        self.assertEqual(sum(len(self._cuenta(m)[0]) for m in self.filas), 26)
+        self.assertEqual(sum(len(self._cuenta(m)[0] & self._cuenta(m)[1])
+                             for m in self.filas), 9)
+
+    def test_4_la_refutacion_no_la_produce_el_sujeto_fuera_de_muestra(self):
+        """`aiohttp` entro despues: si el veredicto dependiera de el, seria su hallazgo."""
+        cohorte = self.filas[:-1]
+        self.assertEqual([m["sujeto"] for m in cohorte][-1], "poetry")
+        self.assertTrue(f._h_p6_12(cohorte).startswith("H-P6-12 REFUTADA"))
+
+    def test_5_un_sujeto_sin_cobertura_sale_y_se_nombra(self):
+        malo = dict(self.filas[0], sujeto="roto", cobertura=0.5)
+        veredicto = f._h_p6_12([malo] + self.filas[1:])
+        self.assertIn("roto (cobertura)", veredicto)
+        self.assertTrue(veredicto.startswith("H-P6-12 REFUTADA"))
+
+
+class Informe(unittest.TestCase):
+    """El entregable se regenera de las capturas: si deriva de ellas, esto falla."""
+
+    CAPTURAS = ("medicion_fase.json", "medicion_oos.json", "medicion_espina.json")
+
+    def test_1_el_informe_versionado_es_el_que_producen_las_capturas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for nombre in self.CAPTURAS:
+                (Path(tmp) / nombre).write_bytes((RAIZ / nombre).read_bytes())
+            destino = Path(tmp) / "INFORME_FASE_PY.md"
+            self.assertEqual(f._informe(destino), 0)
+            self.assertEqual(destino.read_bytes(),
+                             (RAIZ / "INFORME_FASE_PY.md").read_bytes())
+
+    def test_2_cada_fila_del_informe_es_la_de_su_captura(self):
+        texto = (RAIZ / "INFORME_FASE_PY.md").read_text(encoding="utf-8")
+        espina = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        for m in espina:
+            tipo = f._conjunto_cubre(f._masa_espina(m, "type"))
+            run = f._conjunto_cubre(f._masa_espina(m, "import"))
+            comunes = len({n for n, _ in tipo} & {n for n, _ in run})
+            self.assertIn(f"## `{m['sujeto']}` @ `{m['commit']}`", texto)
+            self.assertIn(f"| recuperacion por el grafo ejecutado | {comunes} de"
+                          f" {len(tipo)} en el prefijo de la mitad", texto, m["sujeto"])
+            self.assertIn(f"| nucleo | {m['fich_prod']} de", texto, m["sujeto"])
+
+    def test_3_los_veredictos_del_informe_son_los_del_instrumento(self):
+        texto = (RAIZ / "INFORME_FASE_PY.md").read_text(encoding="utf-8")
+        espina = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        self.assertIn(f"`H-P6-11` — {f._h_p6_11(espina)}", texto)
+        self.assertIn(f"`H-P6-12` — {f._h_p6_12(espina)}", texto)
+
+    def test_4_sin_capturas_no_hay_informe(self):
+        """Un fichero ausente es NO_MEDIDO, nunca un informe a medias."""
+        with tempfile.TemporaryDirectory() as tmp:
+            salida = subprocess.run(
+                [sys.executable, "-B", str(RAIZ / "tools" / "fase_py.py"),
+                 "--informe", str(Path(tmp) / "INFORME_FASE_PY.md")],
+                capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(salida.returncode, 2, salida.stderr)
+            self.assertIn("NO_MEDIDO", salida.stderr)
+            self.assertFalse((Path(tmp) / "INFORME_FASE_PY.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

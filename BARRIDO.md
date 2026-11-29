@@ -782,6 +782,62 @@ customer, 6 of 576 — and the two instructions are of different kinds: two modu
 of a small graph, against six to cover a hundredth of a large one. That is the step from a figure to a
 work order, and it is the only one of the four coordinates that names files.
 
+### Who can produce that list (`H-P6-12`)
+
+A work order is worth what it costs to produce. The list above is bought with a pass that resolves
+annotations; a scanner that only parses imports is far cheaper and reaches every tree. The question that
+prices the product is therefore not how concentrated the spine is but whether the cheaper reader can
+name the same files: if the graph CPython actually executes already heads towards them, the annotation
+pass refines the order of a list anyone can produce; if it does not, the list exists only under type
+resolution, and that gap is the instrument's whole moat.
+
+Two sets, both integer-defined and both read from `medicion_espina.json` without opening a tree.
+`C_type` is the smallest prefix of the type spine's destination modules, ordered by descending weight
+and then by name, that covers half the spine's mass. `C_run` is the same construction over the `import`
+phase alone — the edges CPython executes, with `TYPE_CHECKING` folded to `False` — so it is exactly what
+a reader that never resolves an annotation can see. Two clauses, sealed before the cohort was read:
+
+- **`C1`, recovery** — `4·|C_type ∩ C_run| ≥ 3·|C_type|` in every subject. Falsifier `2·|∩| < |C_type|`,
+  under half; dead band `[1/2; 3/4)`.
+- **`C2`, centre of gravity** — the destination that carries the most runtime mass belongs to `C_type`.
+  A set that recovers the tail of the list while missing the module everyone loads has not recovered it.
+
+| sujeto | lista | prefijo | cargados | cabeza de ejecucion | dentro |
+|---|---|---|---|---|---|
+| `rich` | 1 | 1 | 1 | `rich.console` | si |
+| `textual` | 6 | 1 | 6 | `textual.app` | si |
+| `httpx` | 2 | 2 | 2 | `httpx._types` | no |
+| `fastapi` | 1 | 0 | 1 | `fastapi` | no |
+| `pydantic` | 6 | 3 | 6 | `pydantic.errors` | no |
+| `poetry` | 5 | 2 | 5 | `poetry.utils.helpers` | no |
+| `aiohttp` | 5 | 0 | 5 | `aiohttp.helpers` | no |
+
+**`H-P6-12` is REFUTADA, and it falls on both clauses.** `C1` by its falsifier: in `textual` the
+executed graph names 1 of the 6 files the spine buys, and across the seven cores the recovery is 9 of 26
+modules — 34,6 %. Three subjects recover nothing of their list (`aiohttp` 0 of 5, `fastapi` 0 of 1) and
+`poetry` keeps 2 of 5. `C2` by its falsifier in 5 of 7 cores: in `httpx` the module CPython loads most is
+`httpx._types`, 12 edges, and the type spine is `httpx._models` — the file everyone imports at runtime is
+not the file whose signature everyone cites. Only `rich` (`rich.console`) and `textual` (`textual.app`)
+put the two centres on the same module, and both are frameworks whose hub is a single central file.
+
+The reason is not that the files are absent, and this is the part worth publishing. **All 26 spine modules
+load at runtime: 26 of 26.** The list is not missing from the executed graph; it is displaced inside it.
+`C` is the prefix of a ranking, a function of the weight vector and not of the set of modules, so it
+cannot survive a change of weights: folding the type edges into the executed ones re-weights every
+destination, and a tree where `aiohttp.web_app` heads the type spine is a tree where `aiohttp.helpers`
+heads the executed one. The same non-injectivity was measured one level up, between `t` and `t_prod` on
+`poetry` and `pydantic`, and again between `sigma` and the count of files: a projection that changes
+weights does not preserve order, and a published top-N is an order. Every ranking on this page that goes
+out without saying which phases it folded is a different object from the one next to it.
+
+What that leaves for a scanner is a split by verb, and it is the export to `platino-scan`:
+
+- **Propose** the list — needs annotation resolution. 9 of 26 modules recovered is not a shortcut; a
+  runtime-only reader that published these six files for `textual` would name one of them.
+- **Verify** the list — runtime is enough. Given a spine, the executed graph answers whether each file
+  actually loads, and here every one of the 26 does, so no module of the budget is spent on a file that
+  never runs.
+
 ### Declared limits, each with its reader
 
 Resolution coverage is read as the ratio it is — `1 −
@@ -822,7 +878,8 @@ python3 -B /tmp/vin/tools/fase_py.py --cache ~/.cache/fase-py/clones \
 python3 -B /tmp/vin/tools/fase_py.py --h-p6-10 /tmp/vin/medicion_fase.json \
   --cache ~/.cache/fase-py/clones && \
 python3 -B /tmp/vin/tools/fase_py.py --espina /tmp/vin/medicion_fase.json \
-  --cache ~/.cache/fase-py/clones
+  --cache ~/.cache/fase-py/clones && \
+python3 -B /tmp/vin/tools/fase_py.py --informe /tmp/vin/INFORME_FASE_PY.md
 ```
 
 Every table above is read from one dated capture rather than retyped, which is what keeps a row from
@@ -834,6 +891,14 @@ that clones it and **read before cloning** on the next one, so an out-of-sample 
 re-verify — and a pin that moves invalidates the stored row instead of silently reusing it. The spine
 table has a third: `medicion_espina.json` carries the weight of every destination module, so the file
 list under it is recomputed offline, and the run reuses its rows while all seven pins stand.
+
+Those three captures also compose a fourth artefact, `INFORME_FASE_PY.md`, which is the twenty-eight
+coordinates of the seven subjects collected by name — `t`, `sigma`, `t_prod`, the width, the size of the
+core, the type destinations, the mass they receive, the half-coverage list and how much of it the
+executed graph recovers — followed by the two verdicts verbatim from the instrument. It reads no tree and
+touches no network: `--informe` loads the same three JSON files, so regenerating it costs milliseconds and
+refuting it costs one command, `cmp INFORME_FASE_PY.md` against a fresh run. It carries no generation
+date on purpose — the dated fact is each capture's `medido_en` — which is what makes it byte-reproducible.
 
 ## What the reader cannot tell you
 
