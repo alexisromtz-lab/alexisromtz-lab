@@ -1231,6 +1231,38 @@ class PrecioDelOrden(unittest.TestCase):
             self.assertIn(f"| {k3} | {k_ciego} |", tabla, m["sujeto"])
         self.assertEqual(len(tabla.splitlines()), len(filas) + 2)
 
+    def test_6_la_tabla_publicada_se_recalcula_celda_a_celda(self):
+        """La pagina no es una copia: cada celda sale de `medicion_espina.json`."""
+        filas = json.loads((RAIZ / "medicion_espina.json").read_text(
+            encoding="utf-8"))["filas"]
+        publicadas = TablaPublicada._tabla(
+            "| tree | `Σ` | rung 3 (`k₃`) | blind reader (`k_∪`) | factor | residue (`Σ_R`)"
+            " | core |")
+        self.assertEqual([p[0] for p in publicadas], [m["sujeto"] for m in filas])
+        for celda, m in zip(publicadas, filas):
+            _, sigma, k3, k_ciego, sigma_r, nucleo = f._ciego(m)
+            self.assertEqual(int(celda[1]), sigma, m["sujeto"])
+            self.assertEqual((int(celda[2]), int(celda[3])), (k3, k_ciego), m["sujeto"])
+            self.assertEqual((int(celda[5]), int(celda[6])), (sigma_r, nucleo), m["sujeto"])
+            # el factor se publica con dos decimales: la tolerancia es media unidad de la
+            # ultima cifra, no mas, para que una celda cambiada no pase
+            self.assertAlmostEqual(TablaPublicada._num(celda[4].replace("×", "")),
+                                   k_ciego / k3, delta=6e-3, msg=m["sujeto"])
+
+    def test_7_el_cta_publicado_es_el_que_el_paquete_declara(self):
+        """El comando que capta y el manifiesto no pueden divergir: uno se ejecuta."""
+        pagina = (RAIZ / "BARRIDO.md").read_text(encoding="utf-8")
+        manifiesto = (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+        nombre = manifiesto.split('name = "', 1)[1].split('"', 1)[0]
+        verbo = next(l.split("=", 1)[0].strip() for l in manifiesto.splitlines()
+                     if ":main" in l)
+        self.assertEqual((nombre, verbo), ("fase-py", "fase-py"))
+        self.assertIn(f"uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab"
+                      f" {verbo} --sujeto mio=RUTA --escalera --ciego", pagina)
+        # los dos verbos que el CTA vende se publican juntos o el comando no es ejecutable
+        for flag in ("--escalera", "--ciego"):
+            self.assertIn(flag, pagina)
+
 
 class Paquete(unittest.TestCase):
     """El CTA se ejecuta sin clonar: `uvx --from git+… fase-py --self-test`.
