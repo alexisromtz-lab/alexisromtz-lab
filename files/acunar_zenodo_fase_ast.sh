@@ -14,7 +14,10 @@
 
 set -euo pipefail
 
-COMMIT="${COMMIT:-de4f92b}"
+# Pin a la etiqueta, no a un sha suelto: la etiqueta es inmutable y dice que version se deposita.
+# `de4f92b` describia un arbol anterior al recibo de precio; el deposito y la ficha publica
+# habrian tenido dos sujetos distintos.
+COMMIT="${COMMIT:-v0.3.1}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NOMBRE="fase-ast-${COMMIT}"
 DESTINO="${DESTINO:-/tmp/dist-fase-ast}"
