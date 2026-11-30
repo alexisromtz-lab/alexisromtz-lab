@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-COMMIT="${COMMIT:-22efb36}"
+COMMIT="${COMMIT:-de4f92b}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NOMBRE="fase-ast-${COMMIT}"
 DESTINO="${DESTINO:-/tmp/dist-fase-ast}"
