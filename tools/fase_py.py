@@ -258,7 +258,8 @@ def _aviso_raiz_paquete(raiz: pathlib.Path):
     """
     if (raiz / "__init__.py").is_file():
         return (f"{raiz.name}: aviso — la raiz tiene __init__.py y no se cuenta como"
-                " modulo (la raiz es el arbol, no un paquete dentro de si misma)."
+                " modulo (la raiz es el arbol, no un paquete dentro de si misma);"
+                " sus importaciones se declaran como deuda de cobertura."
                 " Pasa el directorio que la CONTIENE para medirla como paquete.")
     return None
 
@@ -446,8 +447,30 @@ def _scc(ady: dict[str, set[str]]):
     return salida
 
 
+def _aristas_no_indexadas(raiz: pathlib.Path, modulos) -> int:
+    """Aristas de import que viven en el `__init__.py` de la RUTA y el indice no nombra.
+
+    `_indice` no puede darle nombre a ese fichero —si la RUTA es el paquete, la raiz de
+    resolucion es ella misma, y el `__init__` de la raiz no es un modulo dentro de ella
+    (`if not partes: continue`)—, asi que sus importaciones no se cuentan ni como aristas
+    ni como `sin_resolver`, y la cobertura salia 1.0 sobre un universo incompleto.
+    Medido el 29-Nov-2026 con un paquete de 4 ficheros: la misma RUTA daba 3 aristas de 7
+    con `cobertura = 1.0`. Ese es el falso verde de la direccion peligrosa: el recibo
+    acredita integridad sobre el denominador encogido. Se declaran como deuda.
+    """
+    init = raiz / "__init__.py"
+    if not init.is_file() or raiz.name in modulos:
+        return 0
+    try:
+        arbol = ast.parse(init.read_bytes(), filename=str(init))
+    except SyntaxError:
+        return 1
+    return sum(1 for n in ast.walk(arbol) if isinstance(n, (ast.Import, ast.ImportFrom)))
+
+
 def _medir(raiz: pathlib.Path) -> dict:
     modulos, colisiones = _indice(raiz)
+    no_indexadas = _aristas_no_indexadas(raiz, modulos)
     topes = {n.split(".")[0] for n in modulos}
     bases = [raiz / "src"] if (raiz / "src").is_dir() else []
     bases.append(raiz)
@@ -567,7 +590,9 @@ def _medir(raiz: pathlib.Path) -> dict:
         "modulos_import": sum(len(c) for c in c_import),
         "sin_resolver": len(sin_resolver),
         "externos_prefix": externos,
-        "cobertura": round(total / (total + len(sin_resolver)), 4) if total + len(sin_resolver) else None,
+        "no_indexadas": no_indexadas,
+        "cobertura": (round(total / (total + len(sin_resolver) + no_indexadas), 4)
+                      if total + len(sin_resolver) + no_indexadas else None),
         "colisiones": colisiones,
         "guardas_indecisas": indecisas,
         "p563": p563,
@@ -2837,7 +2862,7 @@ def self_test() -> int:
         with tempfile.TemporaryDirectory() as td:
             con_init = pathlib.Path(td) / "paquete"
             con_init.mkdir()
-            (con_init / "__init__.py").write_text("", encoding="utf-8")
+            (con_init / "__init__.py").write_text("from . import x\n", encoding="utf-8")
             sin_init = pathlib.Path(td) / "arbol"
             sin_init.mkdir()
             (sin_init / "mod.py").write_text("", encoding="utf-8")
@@ -2847,6 +2872,10 @@ def self_test() -> int:
                        and _aviso_raiz_paquete(sin_init) is None))
             ok.append(("p616-raiz-no-es-modulo",
                        _indice(con_init)[0] == {} and "mod" in _indice(sin_init)[0]))
+            # Lo que el indice no nombra no desaparece: se declara y baja la cobertura,
+            # que es lo que impide publicar un veredicto sobre el denominador encogido.
+            ok.append(("p616-deuda-cobertura", _aristas_no_indexadas(con_init, {}) == 1
+                       and _aristas_no_indexadas(sin_init, {}) == 0))
 
         # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
         # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
