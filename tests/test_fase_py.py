@@ -28,6 +28,10 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
                                                    de tipo y aun asi no puede nombrar los ficheros:
                                                    magnitud y domicilio son dos clausulas y no se
                                                    implican, y el presupuesto se mide por arbol
+  · la RUTA es el paquete                       -> su `__init__` no se indexa: sus importaciones
+                                                   se declaran como deuda de cobertura y el sujeto
+                                                   sale del test, en vez de dar 3 aristas de 7
+                                                   con `cobertura = 1.0`
 """
 
 from __future__ import annotations
@@ -88,6 +92,40 @@ class Particion(unittest.TestCase):
             })
             m = f._medir(raiz)
             self.assertEqual((m["aristas"], m["sin_resolver"], m["cobertura"]), (1, 0, 1.0))
+
+
+class RaizPaquete(unittest.TestCase):
+    """La RUTA puede ser el paquete: lo que el indice no nombra se declara, no se omite."""
+
+    CENSO = {
+        "__init__.py": "from .core import Motor\nfrom .tipos import Contrato\n",
+        "core.py": "from .tipos import Contrato\n",
+        "tipos.py": "Contrato = 1\n",
+    }
+
+    def test_init_raiz_es_deuda_y_no_verde(self):
+        """3 de 7 aristas con `cobertura = 1.0` era el falso verde de la direccion peligrosa."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paquete = _arbol(Path(tmp) / "mipaq", self.CENSO)
+            m = f._medir(paquete)
+            self.assertEqual((m["aristas"], m["no_indexadas"], m["cobertura"]), (1, 2, 0.3333))
+            self.assertLess(m["cobertura"], 0.9)
+
+    def test_el_padre_no_declara_deuda(self):
+        """Pasar el directorio que lo contiene mide el paquete entero y no debe nada."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paquete = _arbol(Path(tmp) / "mipaq", self.CENSO)
+            m = f._medir(paquete.parent)
+            self.assertEqual((m["aristas"], m["no_indexadas"], m["cobertura"]), (3, 0, 1.0))
+
+    def test_init_raiz_sin_imports_no_es_deuda(self):
+        """Una deuda que no existe se declararia como ruido: un `__init__` vacio no pierde nada."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paquete = _arbol(Path(tmp) / "mipaq", {"__init__.py": "",
+                                                   "a.py": "from .b import X\n",
+                                                   "b.py": "X = 1\n"})
+            m = f._medir(paquete)
+            self.assertEqual((m["no_indexadas"], m["cobertura"]), (0, 1.0))
 
 
 class Guardas(unittest.TestCase):
