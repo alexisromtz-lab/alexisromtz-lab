@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fase-py"
-version = "0.3.0"
+version = "0.3.1"
 description = "Particion por fase de compilacion del grafo de imports Python, medida sobre AST"
 requires-python = ">=3.9"
 dependencies = []

@@ -1,0 +1,27 @@
+{
+  "sujeto": "fase-py (instrumento) — escalera comercial N1/N2/N3",
+  "adoptado_en": "2026-11-29",
+  "adoptado_por": "dueño, orden de la pestaña 6 (segunda iteración)",
+  "procedencia": "Bandas de OFERTAS.md §4 (auditoría forense de fail-open), adoptadas por el CEO el 6-Nov-2026: Tier 1 USD 150 · Tier 2 USD 350. N1 = 0 porque el autodiagnóstico es la puerta de entrada. Aplicadas a fase-py por decisión del dueño el 29-Nov-2026. Son precios COTIZADOS, no medidos ni facturados: 0 cotizaciones ejercidas todavía, y el margen de este producto no está cronometrado.",
+  "lector": "lo lee tools/fase_py.py con `--tarifas RUTA`; sin la bandera el recibo publica NO_COTIZADO aunque este fichero esté al lado",
+  "niveles": {
+    "N1": {
+      "importe": "0",
+      "moneda": "USD",
+      "periodo": "sin costo",
+      "etiqueta": "Autodiagnóstico gratuito"
+    },
+    "N2": {
+      "importe": "150",
+      "moneda": "USD",
+      "periodo": "por repo",
+      "etiqueta": "Auditoría de acoplamiento estático"
+    },
+    "N3": {
+      "importe": "350",
+      "moneda": "USD",
+      "periodo": "por repo",
+      "etiqueta": "Auditoría de refactorización profunda"
+    }
+  }
+}

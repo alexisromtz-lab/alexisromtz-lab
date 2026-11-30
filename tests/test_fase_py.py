@@ -38,6 +38,10 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
   · deuda declarada leida como deuda pagada     -> `aristas_no_indexadas` cuenta lo que se pierde
                                                    y `modulos_omitidos` los nodos que faltan:
                                                    dos numeros, no uno
+  · un recibo cotizado sin bandera              -> `--tarifas` es el acto que convierte una tarifa en precio:
+                                                   sin la bandera la salida es `NO_COTIZADO`
+                                                   aunque el fichero este al lado, y la linea
+                                                   de repro la ensena para que se pueda repetir
 """
 
 from __future__ import annotations
@@ -205,6 +209,28 @@ class Recibo(unittest.TestCase):
                 "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
                 "no_indexadas": 0, "modulos_omitidos": 0}
         self.assertLessEqual(len(f._recibo([fila]).splitlines()), 25)
+
+    def test_6_la_calibracion_del_producto_declara_procedencia_y_orden(self):
+        """Una tarifa sin procedencia es una cifra con firma: el fichero la declara o no vale."""
+        datos = json.loads((RAIZ / f.CALIBRACION).read_text(encoding="utf-8"))
+        self.assertTrue(datos.get("procedencia"), "la calibracion B2B no dice de donde sale")
+        importes = [int(datos["niveles"][f"N{n}"]["importe"]) for n in (1, 2, 3)]
+        self.assertEqual(importes, sorted(importes), "un peldano caro mas barato que el anterior")
+        self.assertEqual(importes[0], 0, "N1 es la puerta: si cobra, no es autodiagnostico")
+
+    def test_7_el_recibo_con_tarifas_nombra_la_fuente_y_ensena_la_bandera(self):
+        """Lo que el recibo cotiza, el comando impreso lo reproduce; si no, el primer contacto miente."""
+        fila = {**_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}),
+                "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
+                "no_indexadas": 0, "modulos_omitidos": 0}
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = Path(tmp) / "calibracion_b2b.json"
+            ruta.write_text(json.dumps({"niveles": {
+                "N1": {"importe": "0", "periodo": "sin costo"}}}), encoding="utf-8")
+            texto = f._recibo([fila], str(ruta))
+        self.assertIn(f"--tarifas {ruta}", texto)
+        self.assertIn("precio: 0 sin costo (`calibracion_b2b.json`)", texto)
+        self.assertNotIn("precio: NO_COTIZADO", texto)
 
 
 class Guardas(unittest.TestCase):
