@@ -1908,9 +1908,19 @@ def tabla_ciego(filas) -> str:
 
 NIVELES = {1: "N1 autodiagnostico", 2: "N2 auditoria estatica", 3: "N3 orden profunda"}
 PRECIO = "precio_medido.json"
+CALIBRACION = "calibracion_b2b.json"
 RAIZ_REPO = pathlib.Path(__file__).resolve().parent.parent
-REPRO = ("uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.3.0"
+REPRO = ("uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.3.1"
          " fase-py --sujeto mio=RUTA --recibo-md")
+
+
+def _linea_repro(tarifas=None) -> str:
+    """El comando que reproduce la corrida, con la bandera que hace falta para repetirla.
+
+    Un recibo que cotiza y cuyo comando impreso no puede volver a producir esa cifra promete
+    un numero que el lector no vera: la bandera viaja en la linea, no en la memoria del autor.
+    """
+    return REPRO if not tarifas else f"{REPRO} --tarifas {tarifas}"
 
 
 def _tarifas(ruta=None):
@@ -2018,20 +2028,21 @@ def _precios(filas) -> str:
 
 
 
-def _recibo(filas) -> str:
+def _recibo(filas, tarifas_ruta=None) -> str:
     """Recibo Markdown de una corrida: lo que un extrano reproduce en cinco segundos.
 
     Publica lo que la medicion ya decidio —aristas por fase, lector minimo, presupuesto,
     factor de orden, cobertura con la deuda desglosada y nivel comercial— y el comando.
     El precio SOLO aparece si la calibracion lo declara: un recibo que cotiza sin fuente es
     una cifra inventada con firma, y el primer contacto es el unico acto irreversible del
-    producto.
+    producto. Sin `tarifas_ruta` la salida es la de siempre —`NO_COTIZADO`— porque cotizar
+    exige un acto explicito y no lo que el fichero contiguo tenga ese dia.
     """
-    tarifas, fuente = _tarifas()
+    tarifas, fuente = _tarifas(tarifas_ruta)
     gramatica = "%d.%d.%d" % sys.version_info[:3]
     salida = [
         "## Recibo — particion por fase de ejecucion",
-        f"- repro: `{REPRO}`",
+        f"- repro: `{_linea_repro(tarifas_ruta)}`",
         f"- gramatica: {gramatica} · universo: `.py` sin `.git`/`node_modules`/`venv`/`build` ·"
         " arista = `import` que resuelve al arbol",
     ]
@@ -3014,6 +3025,22 @@ def self_test() -> int:
             ok.append(("p616-deuda-cobertura", _aristas_no_indexadas(con_init, {}) == 1
                        and _aristas_no_indexadas(sin_init, {}) == 0))
 
+        # Cotizar es un acto explicito: la tarifa se lee de un fichero que el comando nombra,
+        # un nivel que la calibracion no declara no hereda la cifra vecina, y la linea de repro
+        # ensena la bandera —sin ella el recibo cotiza algo que el lector no puede reproducir.
+        with tempfile.TemporaryDirectory() as tdc:
+            cal = pathlib.Path(tdc) / "cal.json"
+            cal.write_text(json.dumps({"niveles": {
+                "N1": {"importe": "0", "periodo": "sin costo"},
+                "N3": {"importe": "350", "periodo": "por repo"}}}), encoding="utf-8")
+            tar, fuente_cal = _tarifas(cal)
+            ok.append(("p617-paridad-de-niveles",
+                       tar == {1: "0 sin costo", 3: "350 por repo"}
+                       and _cotiza(2, tar, fuente_cal) == "NO_COTIZADO (`cal.json`)"))
+        ok.append(("p617-bandera-en-el-repro",
+                   _linea_repro() == REPRO
+                   and _linea_repro("cal.json").endswith(" --tarifas cal.json")))
+
         # El informe se compone de capturas, no del arbol: tres capturas de papel bastan
         # para falsarlo y ninguna cifra se recalcula por una via distinta de la publicada.
         def capa(filas, gram="3.14.8"):
@@ -3165,6 +3192,8 @@ def main() -> int:
                     help="precio de ordenar sin separar la fase y lista de precios (H-P6-15)")
     ap.add_argument("--recibo-md", action="store_true",
                     help="recibo Markdown reproducible: deuda desglosada, nivel y precio")
+    ap.add_argument("--tarifas", default=None, metavar="RUTA",
+                    help="calibracion con el mapa `niveles`; sin ella el recibo no cotiza")
     ap.add_argument("--h-p6-10", default=None, metavar="CAPTURA",
                     help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
     ap.add_argument("--espina", default=None, metavar="CAPTURA",
@@ -3240,7 +3269,7 @@ def main() -> int:
     if args.recibo_md:
         # El recibo es la cara publica de la MISMA corrida: no vuelve a medir ni elige otra
         # captura, para que el numero que firma no pueda discrepar del que se publico.
-        print(_recibo(filas))
+        print(_recibo(filas, args.tarifas))
         return 0
     if args.json:
         print(json.dumps({"gramatica": gramatica, "filas": filas}, ensure_ascii=False, indent=2))
