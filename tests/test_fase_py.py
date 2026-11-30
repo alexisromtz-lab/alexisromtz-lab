@@ -32,6 +32,12 @@ Falsadores (cada uno rompe una sola cosa y nombra su nota):
                                                    se declaran como deuda de cobertura y el sujeto
                                                    sale del test, en vez de dar 3 aristas de 7
                                                    con `cobertura = 1.0`
+  · un recibo que cotiza sin calibracion        -> el precio sale `NO_COTIZADO` con la fuente que
+                                                   lo niega; `precio_medido.json` mide otro sujeto
+                                                   y cruzarlo con N1/N2/N3 serian dos sujetos
+  · deuda declarada leida como deuda pagada     -> `aristas_no_indexadas` cuenta lo que se pierde
+                                                   y `modulos_omitidos` los nodos que faltan:
+                                                   dos numeros, no uno
 """
 
 from __future__ import annotations
@@ -126,6 +132,79 @@ class RaizPaquete(unittest.TestCase):
                                                    "b.py": "X = 1\n"})
             m = f._medir(paquete)
             self.assertEqual((m["no_indexadas"], m["cobertura"]), (0, 1.0))
+
+
+class Recibo(unittest.TestCase):
+    """`--recibo-md`: la cara publica de la MISMA corrida, y el precio solo con fuente.
+
+    El primer contacto es el unico acto irreversible del producto: un recibo que cotiza sin
+    calibracion, o que firma integridad sobre un grafo incompleto, no se corrige despues.
+    """
+
+    CENSO = RaizPaquete.CENSO
+
+    @staticmethod
+    def _correr(etiqueta: str, ruta: Path):
+        salida = subprocess.run(
+            [sys.executable, str(HERRAMIENTA), "--sujeto", f"{etiqueta}={ruta}", "--recibo-md"],
+            capture_output=True, text=True, timeout=120,
+        )
+        return salida.returncode, salida.stdout
+
+    def test_1_la_deuda_se_publica_desglosada_no_en_un_solo_numero(self):
+        """Aristas no indexadas y modulos omitidos son dos deudas: se declaran por separado."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paquete = _arbol(Path(tmp) / "mipaq", self.CENSO)
+            m = f._medir(paquete)
+            self.assertEqual((m["no_indexadas"], m["modulos_omitidos"]), (2, 1))
+            rc, texto = self._correr("pkg", paquete)
+            self.assertEqual(rc, 0)
+            self.assertIn("cobertura: 0,3333", texto)
+            self.assertIn("aristas no indexadas 2", texto)
+            self.assertIn("1 omitido(s)", texto)
+            self.assertIn("pasa el directorio que lo CONTIENE", texto)
+
+    def test_2_el_directorio_padre_no_declara_deuda_ni_la_cobra(self):
+        """Un recibo que anuncia una deuda inexistente ensena a ignorar el aviso."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paquete = _arbol(Path(tmp) / "mipaq", self.CENSO)
+            m = f._medir(paquete.parent)
+            self.assertEqual((m["no_indexadas"], m["modulos_omitidos"]), (0, 0))
+            _, texto = self._correr("padre", paquete.parent)
+            self.assertNotIn("pasa el directorio que lo CONTIENE", texto)
+
+    def test_3_sin_calibracion_el_precio_es_no_cotizado_y_no_un_numero(self):
+        """`precio_medido.json` mide OTRO sujeto: cruzarlo con N1/N2/N3 serian dos sujetos."""
+        tarifas, fuente = f._tarifas(RAIZ / f.PRECIO)
+        self.assertEqual(tarifas, {})
+        self.assertIn("no declara niveles", fuente)
+        self.assertIn("NO_COTIZADO", f._cotiza(1, tarifas, fuente))
+        fila = {**_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}),
+                "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
+                "no_indexadas": 0, "modulos_omitidos": 0}
+        texto = f._recibo([fila])
+        self.assertIn("nivel: N1 autodiagnostico", texto)
+        self.assertIn("precio: NO_COTIZADO", texto)
+
+    def test_4_el_precio_publicado_es_exactamente_el_declarado(self):
+        """Paridad: ni una cifra del recibo que no este en la calibracion, ni al reves."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = Path(tmp) / "calibracion.json"
+            ruta.write_text(json.dumps({"niveles": {
+                "N1": {"importe": "0"}, "N3": {"importe": "2,400", "periodo": "una vez"},
+            }}), encoding="utf-8")
+            tarifas, fuente = f._tarifas(ruta)
+        self.assertEqual(tarifas, {1: "0", 3: "2,400 una vez"})
+        self.assertEqual(f._cotiza(3, tarifas, fuente), "2,400 una vez (`calibracion.json`)")
+        # un nivel que la calibracion no declara no hereda la cifra vecina
+        self.assertEqual(f._cotiza(2, tarifas, fuente), "NO_COTIZADO (`calibracion.json`)")
+
+    def test_5_el_recibo_cabe_en_veinticinco_lineas(self):
+        """El primer contacto se lee sin scroll: un recibo largo no se lee, se archiva."""
+        fila = {**_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}),
+                "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
+                "no_indexadas": 0, "modulos_omitidos": 0}
+        self.assertLessEqual(len(f._recibo([fila]).splitlines()), 25)
 
 
 class Guardas(unittest.TestCase):

@@ -468,9 +468,24 @@ def _aristas_no_indexadas(raiz: pathlib.Path, modulos) -> int:
     return sum(1 for n in ast.walk(arbol) if isinstance(n, (ast.Import, ast.ImportFrom)))
 
 
+def _modulos_omitidos(raiz: pathlib.Path, modulos) -> int:
+    """Ficheros `.py` del arbol que el indice no nombra: deuda PAGADA, no declarada.
+
+    `_aristas_no_indexadas` cuenta lo que se pierde al no ver el `__init__` de la raiz;
+    esto cuenta los NODOS que faltan del grafo. Son dos deudas de signo distinto y se
+    publican por separado a proposito: un paquete con 40 imports en su `__init__` y otro
+    con uno pesan igual por arista declarada y muy distinto por grafo omitido. Se cuenta
+    sobre los ficheros que el indice DEBERIA haber nombrado, con su misma poda, para que
+    la resta compare dos universos con la misma raiz declarada.
+    """
+    indexados = set(modulos.values())
+    return sum(1 for p in raiz.rglob("*.py") if not _podado(p, raiz) and p not in indexados)
+
+
 def _medir(raiz: pathlib.Path) -> dict:
     modulos, colisiones = _indice(raiz)
     no_indexadas = _aristas_no_indexadas(raiz, modulos)
+    omitidos = _modulos_omitidos(raiz, modulos)
     topes = {n.split(".")[0] for n in modulos}
     bases = [raiz / "src"] if (raiz / "src").is_dir() else []
     bases.append(raiz)
@@ -591,6 +606,7 @@ def _medir(raiz: pathlib.Path) -> dict:
         "sin_resolver": len(sin_resolver),
         "externos_prefix": externos,
         "no_indexadas": no_indexadas,
+        "modulos_omitidos": omitidos,
         "cobertura": (round(total / (total + len(sin_resolver) + no_indexadas), 4)
                       if total + len(sin_resolver) + no_indexadas else None),
         "colisiones": colisiones,
@@ -1890,8 +1906,63 @@ def tabla_ciego(filas) -> str:
     return "\n".join(lineas)
 
 
-def _precios(filas) -> str:
-    """La lista de precios, derivada de la escalera: el nivel lo deciden lector y obra.
+NIVELES = {1: "N1 autodiagnostico", 2: "N2 auditoria estatica", 3: "N3 orden profunda"}
+PRECIO = "precio_medido.json"
+RAIZ_REPO = pathlib.Path(__file__).resolve().parent.parent
+REPRO = ("uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.3.0"
+         " fase-py --sujeto mio=RUTA --recibo-md")
+
+
+def _tarifas(ruta=None):
+    """Cifra publicada por nivel comercial, segun la calibracion declarada: `(mapa, fuente)`.
+
+    El contrato del fichero es explicito y se declara aqui porque no habia lector: `niveles`
+    es un mapa `N1|N2|N3 -> {"importe": ...}`. Un fichero que no lo declara NO cotiza
+    ninguno, y `precio_medido.json` es exactamente ese caso —mide la escalera de OTRO sujeto
+    (`studiocity.app`: Basico/Pro/Ilimitado), asi que cruzar sus importes con los niveles de
+    este instrumento seria un predicado con dos sujetos—. Ausencia de calibracion se publica
+    `NO_COTIZADO`: el hueco no se rellena con una cifra.
+    """
+    ruta = pathlib.Path(ruta) if ruta else RAIZ_REPO / PRECIO
+    if not ruta.is_file():
+        return {}, f"sin calibracion (`{ruta.name}` ausente)"
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return {}, f"calibracion ilegible (`{ruta.name}`)"
+    declarados = datos.get("niveles") if isinstance(datos, dict) else None
+    if not isinstance(declarados, dict) or not declarados:
+        medido = datos.get("sujeto", "?") if isinstance(datos, dict) else "?"
+        return {}, f"`{ruta.name}` no declara niveles (mide `{medido}`)"
+    limpio = {}
+    for nivel in NIVELES:
+        entrada = declarados.get(f"N{nivel}")
+        if isinstance(entrada, dict) and entrada.get("importe") not in (None, ""):
+            periodo = entrada.get("periodo", "")
+            limpio[nivel] = str(entrada["importe"]) + (f" {periodo}" if periodo else "")
+    return limpio, f"`{ruta.name}`"
+
+
+def _cotiza(nivel, tarifas, fuente) -> str:
+    """Cifra del nivel, o `NO_COTIZADO` con la fuente que la niega. Dos estados, no tres."""
+    if nivel in tarifas:
+        return f"{tarifas[nivel]} ({fuente})"
+    return f"NO_COTIZADO ({fuente})"
+
+
+def _razon(motivo, sujeto) -> str:
+    """El motivo sin el prefijo del sujeto: el recibo ya lo nombra en su titulo."""
+    if motivo.startswith(sujeto):
+        motivo = motivo[len(sujeto):].strip()
+    return motivo.strip("()") or "sin motivo declarado"
+
+
+def _num(x) -> str:
+    return "—" if x is None else str(x).replace(".", ",")
+
+
+def _nivel(f):
+    """Nivel comercial de un sujeto, derivado de lector y obra: `(nivel, k, nucleo, motivo, p)`.
 
     Un solo umbral, y es el que la pagina ya publica —un quinto del nucleo—, aplicado al
     numero de modulos que factura el peldaño que llega:
@@ -1902,37 +1973,103 @@ def _precios(filas) -> str:
          lo que baja la factura, y `tabla_ciego` publica cuanto.
       N2 auditoria de acoplamiento estatico: el resto —el 1 no llega, el 2 si, y cabe—.
 
+    Una sola implementacion: `_precios` y `--recibo-md` no pueden discrepar porque el nivel
+    se calcule dos veces. `nivel` es `None` cuando no hay precio que poner y entonces
+    `motivo` dice por que, con el prefijo del sujeto que `_precios` ya publicaba.
+    """
+    fila = _escalera(f)
+    if len(fila) == 1:
+        return None, None, None, fila[0], None
+    _, _, _, _, _, _, nucleo = fila
+    minimo = _lector_minimo(fila)
+    if minimo is None or not nucleo:
+        return None, None, None, "sin lector", None
+    k = fila[1 + minimo]
+    if minimo == 3 or 5 * k > nucleo:
+        nivel = 3
+    elif minimo == 1:
+        nivel = 1
+    else:
+        nivel = 2
+    return nivel, k, nucleo, None, minimo
+
+
+def _precios(filas) -> str:
+    """La lista de precios, derivada de la escalera: el nivel lo deciden lector y obra.
+
     El nivel no es una medida y no se publica como coordenada: se deriva de dos que si lo
     son. Un sujeto sin lector accesible se nombra y no se le pone precio.
     """
     niveles: dict[int, list[str]] = {1: [], 2: [], 3: []}
     sin = []
     for f in filas:
-        fila = _escalera(f)
-        if len(fila) == 1:
-            sin.append(f"{f.get('sujeto')} ({fila[0]})")
+        nivel, k, nucleo, motivo, _ = _nivel(f)
+        if nivel is None:
+            sin.append(f"{f.get('sujeto')} ({motivo})")
             continue
-        sujeto, _, _, _, _, _, nucleo = fila
-        minimo = _lector_minimo(fila)
-        if minimo is None or not nucleo:
-            sin.append(f"{sujeto} (sin lector)")
-            continue
-        k = fila[1 + minimo]
-        if minimo == 3 or 5 * k > nucleo:
-            niveles[3].append(f"{sujeto} ({k}/{nucleo})")
-        elif minimo == 1:
-            niveles[1].append(f"{sujeto} ({k}/{nucleo})")
-        else:
-            niveles[2].append(f"{sujeto} ({k}/{nucleo})")
-    nombres = {1: "N1 autodiagnostico", 2: "N2 auditoria estatica",
-               3: "N3 orden profunda"}
-    partes = [f"{nombres[n]}: {len(niveles[n])} sujeto(s)"
+        niveles[nivel].append(f"{f.get('sujeto')} ({k}/{nucleo})")
+    partes = [f"{NIVELES[n]}: {len(niveles[n])} sujeto(s)"
               + (f" — {', '.join(niveles[n])}" if niveles[n] else "")
               for n in (1, 2, 3)]
     linea = "Precios: " + "; ".join(partes) + "."
     if sin:
         linea += " Sin precio: " + ", ".join(sin) + "."
     return linea
+
+
+
+def _recibo(filas) -> str:
+    """Recibo Markdown de una corrida: lo que un extrano reproduce en cinco segundos.
+
+    Publica lo que la medicion ya decidio —aristas por fase, lector minimo, presupuesto,
+    factor de orden, cobertura con la deuda desglosada y nivel comercial— y el comando.
+    El precio SOLO aparece si la calibracion lo declara: un recibo que cotiza sin fuente es
+    una cifra inventada con firma, y el primer contacto es el unico acto irreversible del
+    producto.
+    """
+    tarifas, fuente = _tarifas()
+    gramatica = "%d.%d.%d" % sys.version_info[:3]
+    salida = [
+        "## Recibo — particion por fase de ejecucion",
+        f"- repro: `{REPRO}`",
+        f"- gramatica: {gramatica} · universo: `.py` sin `.git`/`node_modules`/`venv`/`build` ·"
+        " arista = `import` que resuelve al arbol",
+    ]
+    for f in filas:
+        sujeto = f.get("sujeto", "?")
+        nivel, k, nucleo, motivo, minimo = _nivel(f)
+        ciego = _ciego(f)
+        salida += ["", f"### `{sujeto}` @ {f.get('commit', '?')}"]
+        salida.append(
+            f"- aristas: {f['aristas']} · import {f['import']} · deferred {f['deferred']}"
+            f" · type {f['type']} · {f['ficheros']} modulo(s) indexado(s)"
+            f" · {f.get('modulos_omitidos', 0)} omitido(s)")
+        if len(ciego) > 1 and ciego[2] and ciego[3]:
+            factor = f"{ciego[3] / ciego[2]:.2f}".replace(".", ",") + "×"
+        else:
+            factor = "NO_MEDIDO"
+        if nivel is None:
+            lector = "NO_MEDIDO"
+            presupuesto = "NO_MEDIDO"
+        else:
+            lector = "P%d" % minimo
+            presupuesto = "%d/%d del nucleo" % (k, nucleo)
+        salida.append(
+            f"- lector minimo: {lector} · presupuesto {presupuesto}"
+            f" · factor de orden {factor}")
+        deuda = (" — deuda pagada: pasa el directorio que lo CONTIENE"
+                 if f.get("modulos_omitidos") else "")
+        salida.append(
+            f"- cobertura: {_num(f.get('cobertura'))} · aristas no indexadas"
+            f" {f.get('no_indexadas', 0)}{deuda}")
+        if nivel is None:
+            salida.append(f"- nivel: NO_MEDIDO ({_razon(motivo or '', sujeto)})"
+                          " · precio: NO_COTIZADO")
+        else:
+            salida.append(f"- nivel: {NIVELES[nivel]}"
+                          f" · precio: {_cotiza(nivel, tarifas, fuente)}")
+    return "\n".join(salida)
+
 
 
 def _h_p6_15(filas) -> str:
@@ -3026,6 +3163,8 @@ def main() -> int:
                     help="escalera de lectores por sujeto y lector minimo (H-P6-14)")
     ap.add_argument("--ciego", action="store_true",
                     help="precio de ordenar sin separar la fase y lista de precios (H-P6-15)")
+    ap.add_argument("--recibo-md", action="store_true",
+                    help="recibo Markdown reproducible: deuda desglosada, nivel y precio")
     ap.add_argument("--h-p6-10", default=None, metavar="CAPTURA",
                     help="fuera de muestra: lee la cohorte de CAPTURA y mide el septimo sujeto")
     ap.add_argument("--espina", default=None, metavar="CAPTURA",
@@ -3098,6 +3237,11 @@ def main() -> int:
             + "\n",
             encoding="utf-8",
         )
+    if args.recibo_md:
+        # El recibo es la cara publica de la MISMA corrida: no vuelve a medir ni elige otra
+        # captura, para que el numero que firma no pueda discrepar del que se publico.
+        print(_recibo(filas))
+        return 0
     if args.json:
         print(json.dumps({"gramatica": gramatica, "filas": filas}, ensure_ascii=False, indent=2))
         return 0
