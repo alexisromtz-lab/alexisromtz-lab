@@ -104,6 +104,101 @@ class Particion(unittest.TestCase):
             self.assertEqual((m["aristas"], m["sin_resolver"], m["cobertura"]), (1, 0, 1.0))
 
 
+class SCCFases(unittest.TestCase):
+    """v0.4.0: fases encadenadas, grados de libertad m_S, beta1 y puentes con impacto."""
+
+    FICHEROS = {
+        "pkg/__init__.py": "",
+        "pkg/i1.py": "import pkg.i2\nimport pkg.t1\n",
+        "pkg/i2.py": "import pkg.i1\n\ndef f():\n    import pkg.d1\n",
+        "pkg/d1.py": "def g():\n    import pkg.i1\n",
+        "pkg/t1.py": "if TYPE_CHECKING:\n    import pkg.i1\n",
+        "pkg/solo.py": "X = 1\n",
+        "pkg/rap.py": "from . import rap\n",
+    }
+
+    def _medir(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return f._medir(_arbol(Path(tmp.name), self.FICHEROS))
+
+    def test_1_tres_fases_m_y_beta1(self):
+        m = self._medir()
+        self.assertEqual((m["scc_mayor_all"], m["scc_mayor_runtime"],
+                          m["scc_mayor_import"]), (4, 3, 2))
+        self.assertEqual((m["m_all"], m["m_runtime"], m["m_import"]), (4, 5, 6))
+        self.assertEqual((m["beta1_scc_all"], m["beta1_scc_runtime"],
+                          m["beta1_scc_import"]), (4, 3, 2))
+        self.assertEqual((m["beta1_cond_all"], m["beta1_cond_runtime"],
+                          m["beta1_cond_import"]), (0, 0, 0))
+        self.assertEqual((m["scc_universo"], m["ficheros"]), (7, 7))
+        self.assertEqual((m["cond_v_all"], m["cond_c_all"]), (4, 4))
+        # El lazo de `pkg.rap` cuenta un ciclo de longitud 1 y no cambia la SCC mayor.
+        self.assertEqual((m["scc_mayor"], m["beta1_scc_import"]), (4, 2))
+
+    def test_2_beta1_cond_cuenta_diamantes_e_incluye_aislados(self):
+        diam = f._metricas_scc({("a", "b"), ("a", "c"), ("b", "d"), ("c", "d")},
+                               {"a", "b", "c", "d"})
+        self.assertEqual((diam["scc_mayor"], diam["scc_n"], diam["m"]),
+                         (0, 0, 4))
+        self.assertEqual((diam["beta1_scc"], diam["beta1_cond"]), (0, 1))
+        self.assertEqual((diam["cond_e"], diam["cond_v"], diam["cond_c"]), (4, 4, 1))
+        tri = f._metricas_scc({("x", "y"), ("y", "z"), ("z", "x")}, {"x", "y", "z", "w"})
+        self.assertEqual((tri["scc_mayor"], tri["m"], tri["beta1_scc"], tri["beta1_cond"]),
+                         (3, 2, 1, 0))
+        self.assertEqual((tri["cond_e"], tri["cond_v"], tri["cond_c"]), (0, 2, 2))
+        lazo = f._metricas_scc({("s", "s")}, {"s"})
+        self.assertEqual((lazo["scc_mayor"], lazo["m"], lazo["beta1_scc"],
+                          lazo["beta1_cond"]), (0, 1, 1, 0))
+        ais = f._metricas_scc({("a", "b")}, {"a", "b", "z"})
+        self.assertEqual((ais["m"], ais["cond_e"], ais["cond_v"], ais["cond_c"]),
+                         (3, 1, 3, 2))
+
+    def test_3_puentes_fuertes_impacto_conjunto_y_hub(self):
+        m = self._medir()
+        p = m["puentes_fuertes"]
+        self.assertEqual((p["n"], p["peelers"], p["fracturas"], p["sin_cambio_cmax"],
+                          p["max_dcmax"]), (5, 4, 1, 0, 2))
+        self.assertEqual(p["por_tipo"], {"deferred": 2, "import": 2, "type": 1})
+        self.assertEqual(p["por_clase"], {"import": 2, "deferred": 2, "type": 1})
+        self.assertEqual(p["hub"], {"vertice": "pkg.i1", "puentes": 4})
+        self.assertEqual(p["top_incidencia"][0], {"vertice": "pkg.i1", "puentes": 4})
+        aristas = {(a["origen"], a["destino"]): a for a in p["aristas"]}
+        self.assertNotIn(("pkg.i2", "pkg.i1"), aristas)  # tiene camino alterno via d1
+        self.assertEqual(aristas[("pkg.i1", "pkg.i2")]["dcmax"], 2)
+        self.assertEqual(aristas[("pkg.i1", "pkg.i2")]["dm"], 2)
+        self.assertEqual(aristas[("pkg.d1", "pkg.i1")]["tipo"], "deferred")
+        self.assertEqual(aristas[("pkg.t1", "pkg.i1")]["tipo"], "type")
+        self.assertEqual(aristas[("pkg.t1", "pkg.i1")]["dcmax"], 1)
+        self.assertEqual(p["conjunto"], {"scc_mayor": 0, "m": 7, "dcmax": 4, "dm": 3})
+
+    def test_4_cli_publica_fases_en_json_y_recibo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = _arbol(Path(tmp), self.FICHEROS)
+            r_json = subprocess.run(
+                [sys.executable, str(HERRAMIENTA), "--sujeto", f"fases={ruta}", "--json"],
+                capture_output=True, text=True, timeout=120)
+            self.assertEqual(r_json.returncode, 0, r_json.stderr)
+            fila = json.loads(r_json.stdout)["filas"][0]
+            self.assertEqual((fila["scc_mayor_all"], fila["scc_mayor_runtime"],
+                              fila["scc_mayor_import"]), (4, 3, 2))
+            self.assertEqual((fila["m_all"], fila["m_runtime"], fila["m_import"]), (4, 5, 6))
+            self.assertEqual(fila["puentes_fuertes"]["hub"],
+                             {"vertice": "pkg.i1", "puentes": 4})
+            r_md = subprocess.run(
+                [sys.executable, str(HERRAMIENTA), "--sujeto", f"fases={ruta}", "--recibo-md"],
+                capture_output=True, text=True, timeout=120)
+            self.assertEqual(r_md.returncode, 0, r_md.stderr)
+            texto = r_md.stdout
+            self.assertIn("@v0.4.0", texto)
+            self.assertIn("scc mayor all 4 · runtime 3 · import 2", texto)
+            self.assertIn("m all 4 · runtime 5 · import 6", texto)
+            self.assertIn("beta1 SCC all 4 · runtime 3 · import 2", texto)
+            self.assertIn("puentes fuertes all: 5 (deferred 2, import 2, type 1)", texto)
+            self.assertIn("hub pkg.i1 (4)", texto)
+            self.assertLessEqual(len(texto.splitlines()), 25)
+
+
 class RaizPaquete(unittest.TestCase):
     """La RUTA puede ser el paquete: lo que el indice no nombra se declara, no se omite."""
 
@@ -185,7 +280,7 @@ class Recibo(unittest.TestCase):
         self.assertIn("NO_COTIZADO", f._cotiza(1, tarifas, fuente))
         fila = {**_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}),
                 "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
-                "no_indexadas": 0, "modulos_omitidos": 0}
+                "no_indexadas": 0, "modulos_omitidos": 0, "scc_mayor": 2}
         texto = f._recibo([fila])
         self.assertIn("nivel: N1 autodiagnostico", texto)
         self.assertIn("precio: NO_COTIZADO", texto)
@@ -207,7 +302,7 @@ class Recibo(unittest.TestCase):
         """El primer contacto se lee sin scroll: un recibo largo no se lee, se archiva."""
         fila = {**_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}),
                 "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
-                "no_indexadas": 0, "modulos_omitidos": 0}
+                "no_indexadas": 0, "modulos_omitidos": 0, "scc_mayor": 2}
         self.assertLessEqual(len(f._recibo([fila]).splitlines()), 25)
 
     def test_6_la_calibracion_del_producto_declara_procedencia_y_orden(self):
@@ -222,7 +317,7 @@ class Recibo(unittest.TestCase):
         """Lo que el recibo cotiza, el comando impreso lo reproduce; si no, el primer contacto miente."""
         fila = {**_espina("ve", {"a": 6, "b": 4}, {"a": 5, "b": 5}, {}),
                 "aristas": 3, "import": 2, "deferred": 1, "type": 1, "ficheros": 4,
-                "no_indexadas": 0, "modulos_omitidos": 0}
+                "no_indexadas": 0, "modulos_omitidos": 0, "scc_mayor": 2}
         with tempfile.TemporaryDirectory() as tmp:
             ruta = Path(tmp) / "calibracion_b2b.json"
             ruta.write_text(json.dumps({"niveles": {
@@ -361,15 +456,21 @@ class Cohorte(unittest.TestCase):
         filas = [
             f.fila("a", {"aristas": 2, "import": 1, "deferred": 1, "type": 0, "d": 0.5,
                          "t": 0.0, "cobertura": 1.0, "ciclos_todas": 2, "ciclos_import": 1,
-                         "modulos_todas": 3, "modulos_import": 2, "sin_resolver": 0}, "abc1234"),
+                         "modulos_todas": 3, "modulos_import": 2, "scc_mayor": 2,
+                         "scc_mayor_all": 2, "scc_mayor_runtime": 1, "scc_mayor_import": 0,
+                         "sin_resolver": 0}, "abc1234"),
             f.fila("b", {"aristas": 0, "import": 0, "deferred": 0, "type": 0, "d": None,
                          "t": None, "cobertura": None, "ciclos_todas": 0, "ciclos_import": 0,
-                         "modulos_todas": 0, "modulos_import": 0, "sin_resolver": 3}, "def5678"),
+                         "modulos_todas": 0, "modulos_import": 0, "scc_mayor": 0,
+                         "scc_mayor_all": 0, "scc_mayor_runtime": 0, "scc_mayor_import": 0,
+                         "sin_resolver": 3}, "def5678"),
         ]
         lineas = f.tabla(filas).splitlines()
         self.assertEqual(len(lineas), 4)
         self.assertEqual(len({lin.count("|") for lin in lineas}), 1)
-        self.assertEqual(lineas[0].count("|") - 1, 11)
+        self.assertEqual(lineas[0].count("|") - 1, 12)
+        self.assertIn("scc all/runtime/import", lineas[0])
+        self.assertIn("| 2/1/0 |", lineas[2])
         self.assertNotIn("cobertura", lineas[0])
 
     def test_self_test_delega_y_pasa(self):

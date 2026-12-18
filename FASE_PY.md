@@ -20,10 +20,29 @@ will hurt.
 
 Same instrument, same rules: 68% vs 0%. The contrast is the point.
 
+## The package vs the directory that contains it
+
+Pointed at the package directory, the root `__init__.py` is mostly re-exports and
+its imports show up as coverage debt. Pointed at the directory that contains the
+package, that debt is paid and the internal graph appears. Both are real readings
+of the same tree:
+
+| Package (commit) | Package read | Parent read |
+|---|---|---|
+| anyio `1044d39` | 198 edges · 45/46 modules · coverage 0.65 · 107 unindexed | 296 edges · 46 modules · coverage 1.0 · 11 deferred · 19 TYPE_CHECKING-only |
+| requests `3c7baaa` | 75 edges · 18/19 modules · coverage 0.80 · 19 unindexed | 83 edges · 19 modules · coverage 1.0 · 18 TYPE_CHECKING-only |
+
+## What ordering without separating phases costs
+
+On anyio read at `src`, a reader that does not separate import phases needs 27
+modules to cover 90% of the type-phase mass; an annotation-aware reader needs 10
+— 2.70×. The runtime-only reader needs 33 of 46 modules to reach the same 90%
+target. `--ciego --escalera` prints both counts and the factor.
+
 ## Re-run it on your own tree
 
 ```bash
-uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.3.1 fase-py --sujeto mine=src --recibo-md
+uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.4.0 fase-py --sujeto mine=src --recibo-md
 ```
 
 The receipt is Markdown you can paste into an issue or a review. If a number

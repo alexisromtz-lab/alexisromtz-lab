@@ -447,6 +447,177 @@ def _scc(ady: dict[str, set[str]]):
     return salida
 
 
+def _scc_todas(ady: dict[str, set[str]], nodos) -> list[list[str]]:
+    """Particion SCC completa sobre el universo declarado, con aislados y lazos.
+
+    `_scc` devuelve solo componentes de tamano > 1 porque es lo que la tabla publica como
+    ciclos; para los ciclos de un grafo (beta1) las clases unitarias tambien existen. Un
+    modulo con un lazo importa un ciclo de longitud 1 y no aparece en `_scc`.
+    """
+    comps = _scc(ady)
+    ocupadas = {v for c in comps for v in c}
+    return comps + [[v] for v in sorted(nodos) if v not in ocupadas]
+
+
+def _metricas_scc(aristas: set[tuple[str, str]], nodos) -> dict:
+    """Metricas de SCC de un grafo ya construido: no mide fases ni arboles.
+
+    `aristas` son pares unicos (origen, destino), lazos incluidos. `nodos` declara el
+    universo del grafo —todos los modulos indexados—, asi que `cond_v` y `cond_c` cuentan
+    tambien los aislados: `beta1_cond = E_c - V_c + c` se calcula sobre esa particion y no
+    sobre una foto que borra los nodos sin aristas.
+    """
+    universo = set(nodos) | {o for o, _ in aristas} | {d for _, d in aristas}
+    ady: dict[str, set[str]] = {}
+    for o, d in aristas:
+        ady.setdefault(o, set()).add(d)
+        ady.setdefault(d, set())
+    comps = _scc(ady)
+    part = _scc_todas(ady, universo)
+    m = len(part)
+    beta_scc = 0
+    for comp in part:
+        dentro = set(comp)
+        e = sum(1 for u in comp for v in ady.get(u, ()) if v in dentro)
+        beta_scc += e - len(comp) + 1
+    cid = {}
+    for i, comp in enumerate(part):
+        for v in comp:
+            cid[v] = i
+    ec = set()
+    for o, d in aristas:
+        a, b = cid[o], cid[d]
+        if a != b:
+            ec.add((a, b))
+    padre = list(range(m))
+
+    def raiz(x):
+        while padre[x] != x:
+            padre[x] = padre[padre[x]]
+            x = padre[x]
+        return x
+
+    for a, b in ec:
+        ra, rb = raiz(a), raiz(b)
+        if ra != rb:
+            padre[ra] = rb
+    c = len({raiz(i) for i in range(m)})
+    return {
+        "scc_mayor": max((len(c) for c in comps), default=0),
+        "scc_n": len(comps),
+        "scc_modulos": sum(len(c) for c in comps),
+        "m": m,
+        "beta1_scc": beta_scc,
+        "beta1_cond": len(ec) - m + c,
+        "cond_e": len(ec),
+        "cond_v": m,
+        "cond_c": c,
+    }
+
+
+def _puentes_fuertes(aristas: set[tuple[str, str]], nodos,
+                     aristas_clases: dict[str, set[tuple[str, str]]], base: dict) -> dict:
+    """Puentes fuertes de la SCC mayor de la union, con impacto por arista.
+
+    Un puente fuerte es una arista intra-SCC cuya retirada parte la SCC. Se publica el
+    impacto real —`dcmax` = Delta |C_max|, `dm` = Delta m_S—, no solo el conteo: un
+    `peelers` con Delta 1 suelta una hoja y no parte el nucleo; una `fractura` con Delta > 1
+    si lo parte. Los lazos no son puentes y las aristas fuera de la SCC mayor no entran.
+    """
+    ady: dict[str, set[str]] = {}
+    for o, d in aristas:
+        ady.setdefault(o, set()).add(d)
+        ady.setdefault(d, set())
+    cs = _scc(ady)
+    base_vacio = {
+        "fase": "all",
+        "universo": len(set(nodos) | {o for o, _ in aristas} | {d for _, d in aristas}),
+        "scc_mayor": base["scc_mayor"],
+        "m": base["m"],
+        "n": 0,
+        "peelers": 0,
+        "fracturas": 0,
+        "sin_cambio_cmax": 0,
+        "max_dcmax": 0,
+        "por_tipo": {},
+        "por_clase": {c: 0 for c in CLASES},
+        "dcmax_hist": {},
+        "dm_hist": {},
+        "aristas": [],
+        "conjunto": {"scc_mayor": base["scc_mayor"], "m": base["m"], "dcmax": 0, "dm": 0},
+        "hub": None,
+        "top_incidencia": [],
+    }
+    if not cs:
+        return base_vacio
+    L = set(sorted(cs, key=lambda c: (-len(c), c))[0])
+    intra = sorted((o, d) for o, d in aristas if o in L and d in L and o != d)
+    n = len(set(nodos) | {o for o, _ in aristas} | {d for _, d in aristas})
+    puentes = []
+    for o, d in intra:
+        ady[o].discard(d)
+        try:
+            cs2 = _scc(ady)
+            cmax2 = max((len(c) for c in cs2), default=0)
+            m2 = n - sum(len(c) for c in cs2) + len(cs2)
+            dm = m2 - base["m"]
+            dc = base["scc_mayor"] - cmax2
+            if dm > 0 or dc > 0:
+                clases = [c for c in CLASES if (o, d) in aristas_clases[c]]
+                tipo = "+".join(clases) if clases else "desconocido"
+                puentes.append({
+                    "origen": o,
+                    "destino": d,
+                    "tipo": tipo,
+                    "clases": clases,
+                    "dcmax": dc,
+                    "dm": dm,
+                })
+        finally:
+            ady[o].add(d)
+    if not puentes:
+        return base_vacio
+    resto = aristas - {(p["origen"], p["destino"]) for p in puentes}
+    m3 = _metricas_scc(resto, nodos)
+    inc = {}
+    for p in puentes:
+        for v in (p["origen"], p["destino"]):
+            inc[v] = inc.get(v, 0) + 1
+    top = sorted(inc.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+    dcmax_hist: dict[int, int] = {}
+    dm_hist: dict[int, int] = {}
+    for p in puentes:
+        dcmax_hist[p["dcmax"]] = dcmax_hist.get(p["dcmax"], 0) + 1
+        dm_hist[p["dm"]] = dm_hist.get(p["dm"], 0) + 1
+    por_tipo: dict[str, int] = {}
+    for p in puentes:
+        por_tipo[p["tipo"]] = por_tipo.get(p["tipo"], 0) + 1
+    return {
+        "fase": "all",
+        "universo": n,
+        "scc_mayor": base["scc_mayor"],
+        "m": base["m"],
+        "n": len(puentes),
+        "peelers": sum(1 for p in puentes if p["dcmax"] == 1),
+        "fracturas": sum(1 for p in puentes if p["dcmax"] > 1),
+        "sin_cambio_cmax": sum(1 for p in puentes if p["dcmax"] == 0),
+        "max_dcmax": max(p["dcmax"] for p in puentes),
+        "por_tipo": dict(sorted(por_tipo.items())),
+        "por_clase": {c: sum(1 for p in puentes if c in p["clases"]) for c in CLASES},
+        "dcmax_hist": dict(sorted(dcmax_hist.items())),
+        "dm_hist": dict(sorted(dm_hist.items())),
+        "aristas": puentes,
+        "conjunto": {
+            "scc_mayor": m3["scc_mayor"],
+            "m": m3["m"],
+            "dcmax": base["scc_mayor"] - m3["scc_mayor"],
+            "dm": m3["m"] - base["m"],
+        },
+        "hub": {"vertice": top[0][0], "puentes": top[0][1]},
+        "top_incidencia": [{"vertice": v, "puentes": k} for v, k in top],
+    }
+
+
 def _aristas_no_indexadas(raiz: pathlib.Path, modulos) -> int:
     """Aristas de import que viven en el `__init__.py` de la RUTA y el indice no nombra.
 
@@ -535,26 +706,23 @@ def _medir(raiz: pathlib.Path) -> dict:
                 if clase_dominio == "prod" and dominio.get(d) == "prod":
                     espina[c][d] = espina[c].get(d, 0) + n
             for d in lector.aristas[c]:
-                if d != nombre:
-                    aristas[c].add((nombre, d))
+                aristas[c].add((nombre, d))
         sin_resolver.extend(lector.sin_resolver)
         externos += lector.externos
         indecisas += lector.indecisas
         p563 += 1 if lector.p563 else 0
 
     total = sum(cuenta.values())
-    ady_todas: dict[str, set[str]] = {}
-    ady_import: dict[str, set[str]] = {}
-    for clase in CLASES:
-        for o, d in aristas[clase]:
-            ady_todas.setdefault(o, set()).add(d)
-            ady_todas.setdefault(d, set())
-            if clase == "import":
-                ady_import.setdefault(o, set()).add(d)
-                ady_import.setdefault(d, set())
-
-    c_todas = _scc(ady_todas)
-    c_import = _scc(ady_import)
+    nodos = set(modulos)
+    aristas_fase = {
+        "all": aristas["import"] | aristas["deferred"] | aristas["type"],
+        "runtime": aristas["import"] | aristas["deferred"],
+        "import": set(aristas["import"]),
+    }
+    scc_all = _metricas_scc(aristas_fase["all"], nodos)
+    scc_runtime = _metricas_scc(aristas_fase["runtime"], nodos)
+    scc_import = _metricas_scc(aristas_fase["import"], nodos)
+    puentes = _puentes_fuertes(aristas_fase["all"], nodos, aristas, scc_all)
     # H-P6-6: el codominio de E_type. `V_runtime` es el destino de una arista que SI
     # se ejecuta al importar o al llamar — la diferida cuenta: se ejecuta, solo que
     # despues. Un destino fuera de el no existe para ejecutar nada.
@@ -599,10 +767,34 @@ def _medir(raiz: pathlib.Path) -> dict:
         ),
         "t_ranking": ranking[:3],
         "espina": {c: espina[c] for c in CLASES},
-        "ciclos_todas": len(c_todas),
-        "modulos_todas": sum(len(c) for c in c_todas),
-        "ciclos_import": len(c_import),
-        "modulos_import": sum(len(c) for c in c_import),
+        "ciclos_todas": scc_all["scc_n"],
+        "modulos_todas": scc_all["scc_modulos"],
+        "scc_mayor": scc_all["scc_mayor"],
+        "ciclos_import": scc_import["scc_n"],
+        "modulos_import": scc_import["scc_modulos"],
+        "scc_universo": len(nodos),
+        "scc_mayor_all": scc_all["scc_mayor"],
+        "scc_mayor_runtime": scc_runtime["scc_mayor"],
+        "scc_mayor_import": scc_import["scc_mayor"],
+        "m_all": scc_all["m"],
+        "m_runtime": scc_runtime["m"],
+        "m_import": scc_import["m"],
+        "beta1_scc_all": scc_all["beta1_scc"],
+        "beta1_scc_runtime": scc_runtime["beta1_scc"],
+        "beta1_scc_import": scc_import["beta1_scc"],
+        "beta1_cond_all": scc_all["beta1_cond"],
+        "beta1_cond_runtime": scc_runtime["beta1_cond"],
+        "beta1_cond_import": scc_import["beta1_cond"],
+        "cond_e_all": scc_all["cond_e"],
+        "cond_v_all": scc_all["cond_v"],
+        "cond_c_all": scc_all["cond_c"],
+        "cond_e_runtime": scc_runtime["cond_e"],
+        "cond_v_runtime": scc_runtime["cond_v"],
+        "cond_c_runtime": scc_runtime["cond_c"],
+        "cond_e_import": scc_import["cond_e"],
+        "cond_v_import": scc_import["cond_v"],
+        "cond_c_import": scc_import["cond_c"],
+        "puentes_fuertes": puentes,
         "sin_resolver": len(sin_resolver),
         "externos_prefix": externos,
         "no_indexadas": no_indexadas,
@@ -632,15 +824,20 @@ def tabla(filas) -> str:
     # `cobertura` NO se imprime: sale de `sin_resolver` y `aristas`, que ya estan en la
     # fila, y una cifra derivada que se copia deriva (midio 0,798 despues de medir 1,000).
     # Vive en el JSON y en la compuerta de `_h_p6_5`/`_h_p6_6`, donde decide algo.
-    cab = "| sujeto | commit | aristas | import | deferred | type | d | t | ciclos | modulos | sin_resolver |"
-    sep = "|---" * 11 + "|"
+    cab = "| sujeto | commit | aristas | import | deferred | type | d | t | ciclos | modulos | scc all/runtime/import | sin_resolver |"
+    sep = "|---" * 12 + "|"
     lineas = [cab, sep]
     for f in filas:
+        scc = "/".join(
+            _num(f.get(k, f.get("scc_mayor") if k == "scc_mayor_all" else None))
+            for k in ("scc_mayor_all", "scc_mayor_runtime", "scc_mayor_import")
+        )
         lineas.append(
             f"| `{f['sujeto']}` | {f['commit']} | {f['aristas']} | {f['import']}"
             f" | {f['deferred']} | {f['type']} | {_pct(f['d'])} | {_pct(f['t'])}"
             f" | {f['ciclos_todas']}->{f['ciclos_import']}"
-            f" | {f['modulos_todas']}->{f['modulos_import']} | {f['sin_resolver']} |"
+            f" | {f['modulos_todas']}->{f['modulos_import']}"
+            f" | {scc} | {f['sin_resolver']} |"
         )
     return "\n".join(lineas)
 
@@ -1910,7 +2107,7 @@ NIVELES = {1: "N1 autodiagnostico", 2: "N2 auditoria estatica", 3: "N3 orden pro
 PRECIO = "precio_medido.json"
 CALIBRACION = "calibracion_b2b.json"
 RAIZ_REPO = pathlib.Path(__file__).resolve().parent.parent
-REPRO = ("uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.3.1"
+REPRO = ("uvx --from git+https://github.com/alexisromtz-lab/alexisromtz-lab@v0.4.0"
          " fase-py --sujeto mio=RUTA --recibo-md")
 
 
@@ -2051,10 +2248,39 @@ def _recibo(filas, tarifas_ruta=None) -> str:
         nivel, k, nucleo, motivo, minimo = _nivel(f)
         ciego = _ciego(f)
         salida += ["", f"### `{sujeto}` @ {f.get('commit', '?')}"]
+        scc_all = f.get("scc_mayor_all", f.get("scc_mayor"))
         salida.append(
             f"- aristas: {f['aristas']} · import {f['import']} · deferred {f['deferred']}"
             f" · type {f['type']} · {f['ficheros']} modulo(s) indexado(s)"
-            f" · {f.get('modulos_omitidos', 0)} omitido(s)")
+            f" · {f.get('modulos_omitidos', 0)} omitido(s)"
+            f" · scc mayor all {_num(scc_all)} · runtime {_num(f.get('scc_mayor_runtime'))}"
+            f" · import {_num(f.get('scc_mayor_import'))}")
+        salida.append(
+            f"- scc: universo {_num(f.get('scc_universo', f.get('ficheros')))}"
+            f" · m all {_num(f.get('m_all'))} · runtime {_num(f.get('m_runtime'))}"
+            f" · import {_num(f.get('m_import'))}"
+            f" · beta1 SCC all {_num(f.get('beta1_scc_all'))}"
+            f" · runtime {_num(f.get('beta1_scc_runtime'))}"
+            f" · import {_num(f.get('beta1_scc_import'))}"
+            f" · beta1 cond all {_num(f.get('beta1_cond_all'))}"
+            f" · runtime {_num(f.get('beta1_cond_runtime'))}"
+            f" · import {_num(f.get('beta1_cond_import'))}")
+        pu = f.get("puentes_fuertes")
+        if pu is not None:
+            tipos = ", ".join(
+                f"{k} {v}" for k, v in pu.get("por_tipo", {}).items()
+            ) or "sin aristas"
+            hub = pu.get("hub")
+            hub_txt = f"{hub['vertice']} ({hub['puentes']})" if hub else "—"
+            conj = pu.get("conjunto", {})
+            salida.append(
+                f"- puentes fuertes all: {_num(pu.get('n'))} ({tipos})"
+                f" · peelers {_num(pu.get('peelers'))} · fracturas {_num(pu.get('fracturas'))}"
+                f" · delta Cmax max {_num(pu.get('max_dcmax'))}"
+                f" · conjunto Cmax {_num(conj.get('scc_mayor'))}"
+                f" (delta {_num(conj.get('dcmax'))})"
+                f" · m {_num(conj.get('m'))} (delta {_num(conj.get('dm'))})"
+                f" · hub {hub_txt}")
         if len(ciego) > 1 and ciego[2] and ciego[3]:
             factor = f"{ciego[3] / ciego[2]:.2f}".replace(".", ",") + "×"
         else:
@@ -2591,13 +2817,48 @@ def self_test() -> int:
         m = _medir(raiz)
         ok.append(("ciclo-todas", m["ciclos_todas"] >= 1))
         ok.append(("ciclo-fantasma", m["ciclos_todas"] - m["ciclos_import"] >= 1))
+        ok.append(("scc-mayor", m["scc_mayor"] == 2))
         ok.append(("particion-cerrada", m["aristas"] == m["import"] + m["deferred"] + m["type"]))
 
         vacio = raiz / "vacio"
         vacio.mkdir()
         (vacio / "solo.py").write_text("import os\n")
         m = _medir(vacio)
-        ok.append(("sin-aristas", m["aristas"] == 0 and m["t"] is None))
+        ok.append(("sin-aristas", m["aristas"] == 0 and m["t"] is None and m["scc_mayor"] == 0))
+
+        # v0.4.0: tres fases encadenadas import < runtime < all, m_S, beta1 y puentes.
+        base_fases = raiz / "base_fases"
+        fases = base_fases / "pkg"
+        fases.mkdir(parents=True)
+        (fases / "__init__.py").write_text("")
+        (fases / "i1.py").write_text("import pkg.i2\nimport pkg.t1\n")
+        (fases / "i2.py").write_text("import pkg.i1\n\ndef f():\n    import pkg.d1\n")
+        (fases / "d1.py").write_text("def g():\n    import pkg.i1\n")
+        (fases / "t1.py").write_text("if TYPE_CHECKING:\n    import pkg.i1\n")
+        (fases / "solo.py").write_text("X = 1\n")
+        (fases / "rap.py").write_text("from . import rap\n")
+        mf = _medir(base_fases)
+        ok.append(("scc-fases-mayor", (mf["scc_mayor_all"], mf["scc_mayor_runtime"],
+                                        mf["scc_mayor_import"]) == (4, 3, 2)))
+        ok.append(("scc-fases-m", (mf["m_all"], mf["m_runtime"], mf["m_import"]) == (4, 5, 6)))
+        ok.append(("scc-fases-beta1", (mf["beta1_scc_all"], mf["beta1_scc_runtime"],
+                                        mf["beta1_scc_import"]) == (4, 3, 2)))
+        ok.append(("scc-fases-cond", (mf["beta1_cond_all"], mf["beta1_cond_runtime"],
+                                      mf["beta1_cond_import"]) == (0, 0, 0)))
+        p = mf["puentes_fuertes"]
+        ok.append(("puentes-cuenta", (p["n"], p["peelers"], p["fracturas"], p["max_dcmax"])
+                   == (5, 4, 1, 2)))
+        ok.append(("puentes-tipo", p["por_tipo"] == {"deferred": 2, "import": 2, "type": 1}))
+        ok.append(("puentes-hub", p["hub"] == {"vertice": "pkg.i1", "puentes": 4}))
+        ok.append(("puentes-conjunto", p["conjunto"] == {
+            "scc_mayor": 0, "m": 7, "dcmax": 4, "dm": 3}))
+        diam = _metricas_scc({("a", "b"), ("a", "c"), ("b", "d"), ("c", "d")},
+                             {"a", "b", "c", "d"})
+        ok.append(("beta1-cond-diamante", (diam["scc_mayor"], diam["m"], diam["beta1_scc"],
+                                           diam["beta1_cond"]) == (0, 4, 0, 1)))
+        lazo = _metricas_scc({("s", "s")}, {"s"})
+        ok.append(("beta1-scc-lazo", (lazo["scc_mayor"], lazo["m"], lazo["beta1_scc"])
+                   == (0, 1, 1)))
 
         # Un `if` corriente no es una guarda de tipos: su import se cuenta como
         # importacion y no engorda el censo de guardas.
